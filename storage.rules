@@ -1,0 +1,45 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasUserAdminRole() {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == "admin";
+    }
+
+    function hasAdminProfile() {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.role == "admin";
+    }
+
+    function isAdmin() {
+      return hasUserAdminRole() || hasAdminProfile();
+    }
+
+    match /publicCBTPhotos/{fileName} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    match /admissionPhotos/{fileName} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    match /enrollmentPhotos/{fileName} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    match /{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
+
