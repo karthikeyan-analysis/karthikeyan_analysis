@@ -39,7 +39,8 @@ type EditorQuestion = {
   questionId?: string;
   text: string;
   options: string[];
-  correctIndex: number;
+  /** null = no answer selected yet (never auto-filled). */
+  correctIndex: number | null;
   marks: string;
   imageUrl: string;
   imageFile: File | null;
@@ -49,14 +50,17 @@ type EditorQuestion = {
 
 const DEFAULT_5_OPTIONS = ["A", "B", "C", "D", "E"];
 
-function fromPublicQuestion(q: ExamQuestionPublic, correctIndex = 0): EditorQuestion {
+function fromPublicQuestion(q: ExamQuestionPublic, correctIndex?: number | null): EditorQuestion {
   const options = q.options?.length ? [...q.options] : [...DEFAULT_5_OPTIONS];
   return {
     localId: q.id,
     questionId: q.id,
     text: q.text || "",
     options,
-    correctIndex: Math.max(0, Math.min(correctIndex, Math.max(0, options.length - 1))),
+    correctIndex:
+      typeof correctIndex === "number" && correctIndex >= 0 && correctIndex < options.length
+        ? correctIndex
+        : null,
     marks: String(q.marks || 1),
     imageUrl: q.imageUrl || "",
     imageFile: null,
@@ -73,7 +77,7 @@ function newQuestion(
     localId: `new-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     text: "",
     options: [...DEFAULT_5_OPTIONS],
-    correctIndex: 0,
+    correctIndex: null,
     marks: String(defaultMarks),
     imageUrl: "",
     imageFile: null,
@@ -112,7 +116,7 @@ export default function ExamQuestionsPage() {
     const keyById = new Map(privateQs.map((x) => [x.id, x.correctIndex]));
     setTest(t);
     setQuestions(qs);
-    setEditorQuestions(qs.map((q) => fromPublicQuestion(q, keyById.get(q.id) || 0)));
+    setEditorQuestions(qs.map((q) => fromPublicQuestion(q, keyById.get(q.id))));
   };
 
   useEffect(() => {
@@ -182,7 +186,10 @@ export default function ExamQuestionsPage() {
     updateQuestion(localId, (q) => {
       if (q.options.length <= 2) return q;
       const next = q.options.filter((_, idx) => idx !== optionIndex);
-      const nextCorrect = clamp(q.correctIndex > optionIndex ? q.correctIndex - 1 : q.correctIndex, 0, next.length - 1);
+      const nextCorrect =
+        q.correctIndex == null || q.correctIndex === optionIndex
+          ? null
+          : clamp(q.correctIndex > optionIndex ? q.correctIndex - 1 : q.correctIndex, 0, next.length - 1);
       return { ...q, options: next, correctIndex: nextCorrect };
     });
   };
@@ -294,7 +301,7 @@ export default function ExamQuestionsPage() {
     }
     const cleaned = q.options.map((x) => x.trim()).filter(Boolean);
     if (cleaned.length < 2) return `Question ${index + 1}: at least 2 options are required.`;
-    if (q.correctIndex < 0 || q.correctIndex >= cleaned.length) {
+    if (q.correctIndex != null && (q.correctIndex < 0 || q.correctIndex >= cleaned.length)) {
       return `Question ${index + 1}: select a valid correct option.`;
     }
     return "";
@@ -331,13 +338,16 @@ export default function ExamQuestionsPage() {
           ...(isMultiPart && q.partId ? { partId: q.partId } : {}),
           ...(partQuestionNo != null ? { partQuestionNo } : {}),
         };
+        // Only store an answer key when the admin actually picked one.
+        const privateData =
+          q.correctIndex == null
+            ? undefined
+            : { correctIndex: clamp(q.correctIndex, 0, options.length - 1) };
         const questionId = await upsertQuestion({
           testId,
           questionId: q.questionId,
           publicData,
-          privateData: {
-            correctIndex: clamp(q.correctIndex, 0, options.length - 1),
-          },
+          privateData,
         });
 
         if (q.imageFile) {
@@ -350,9 +360,7 @@ export default function ExamQuestionsPage() {
             testId,
             questionId,
             publicData: { ...publicData, imageUrl: uploadedUrl },
-            privateData: {
-              correctIndex: clamp(q.correctIndex, 0, options.length - 1),
-            },
+            privateData,
           });
         }
       }

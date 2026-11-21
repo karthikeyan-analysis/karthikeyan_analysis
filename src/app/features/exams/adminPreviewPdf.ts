@@ -27,7 +27,6 @@ type AdminPreviewPdfParams = {
 
 function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams) {
   const keyById = new Map(keys.map((key) => [key.id, key.correctIndex]));
-  const missingKeys = questions.filter((question) => !keyById.has(question.id)).length;
   const totalMarks = questions.reduce((sum, question) => sum + Number(question.marks || 0), 0);
 
   const questionCards = questions.map((question, index) => {
@@ -59,11 +58,14 @@ function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams)
       </div>
       ${imageHtml}
       <div class="options">${optionsHtml}</div>
-      <div class="answer-key">
+      ${
+        correctIndex == null
+          ? ""
+          : `<div class="answer-key">
         Answer: <strong>${escapeHtml(correctLetter)}</strong>
         ${correctText ? ` - ${escapeHtml(correctText)}` : ""}
-        ${correctIndex == null ? `<span class="missing">Missing answer key</span>` : ""}
-      </div>
+      </div>`
+      }
     </section>`;
   });
 
@@ -170,11 +172,6 @@ function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams)
       <span class="chip">Status: ${escapeHtml(test.status || "draft")}</span>
     </div>
   </section>
-  ${
-    missingKeys
-      ? `<div class="warning">${missingKeys} question${missingKeys === 1 ? "" : "s"} missing answer keys. Please fix before publishing.</div>`
-      : ""
-  }
   ${questionHtml || `<div class="warning">No questions uploaded yet.</div>`}
   <div class="footer">Generated from Admin Panel • ${escapeHtml(new Date().toLocaleString())}</div>
   <script>

@@ -325,18 +325,21 @@ export async function upsertQuestion(params: {
   testId: string;
   questionId?: string;
   publicData: Omit<ExamQuestionPublic, "id">;
-  privateData: Omit<ExamQuestionPrivate, "id">;
+  /** Omit when no answer key has been chosen; nothing is written (no default answer). */
+  privateData?: Omit<ExamQuestionPrivate, "id">;
 }): Promise<string> {
   const id = params.questionId || doc(examQuestionsPublicCol(params.testId)).id;
   await Promise.all([
     setDoc(doc(examQuestionsPublicCol(params.testId), id), params.publicData, {
       merge: true,
     }),
-    setDoc(
-      doc(examQuestionsPrivateCol(params.testId), id),
-      params.privateData,
-      { merge: true },
-    ),
+    params.privateData
+      ? setDoc(
+          doc(examQuestionsPrivateCol(params.testId), id),
+          params.privateData,
+          { merge: true },
+        )
+      : Promise.resolve(),
   ]);
   return id;
 }
