@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { getFunctions } from "firebase/functions";
 
@@ -18,8 +18,10 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 // Initialize Firebase Authentication and get a reference to the services
 export const auth = getAuth(app);
-// Initialize Cloud Firestore and get a reference to the service
-export const db = getFirestore(app);
+// Auto-detect long polling so blocked/stalled WebChannel streams don't hang loading states.
+export const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+});
 // Initialize Firebase Storage
 export const storage = getStorage(app);
 // Cloud Functions (callables: submitExamAttempt, getRecordingUploadUrl, getRecordingPlaybackUrl, ...)

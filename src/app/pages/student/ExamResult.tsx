@@ -15,14 +15,14 @@ import { ExamQuestionImageFrame } from "../../components/exams/ExamQuestionImage
 import {
   getAttempt,
   getExamTest,
-  listPrivateQuestions,
+  getReleasedAnswerKeys,
   listPublicQuestions,
+  type AnswerKeyRelease,
 } from "../../features/exams/examApi";
 import StudentPhotoImage from "../../components/StudentPhotoImage";
 import { useStudentPhoto } from "../../features/students/useStudentPhoto";
 import type {
   ExamAttempt,
-  ExamQuestionPrivate,
   ExamQuestionPublic,
   ExamTest,
 } from "../../features/exams/types";
@@ -47,7 +47,9 @@ export default function ExamResult() {
   const [test, setTest] = useState<ExamTest | null>(null);
   const [attempt, setAttempt] = useState<ExamAttempt | null>(null);
   const [questions, setQuestions] = useState<ExamQuestionPublic[]>([]);
-  const [keys, setKeys] = useState<ExamQuestionPrivate[] | null>(null);
+  /** null while loading. */
+  const [release, setRelease] = useState<AnswerKeyRelease | null>(null);
+  const keys = release?.keys ?? null;
 
   useEffect(() => {
     if (!testId || !user?.id) return;
@@ -76,33 +78,19 @@ export default function ExamResult() {
     };
   }, [testId, user?.id]);
 
-  const canShowAnswers = useMemo(() => {
-    if (!test || !attempt) return false;
-    if (attempt.status !== "submitted") return false;
-    if (test.showAnswersAfter === "never") return false;
-    return true;
-  }, [attempt, test]);
+  const isSubmitted = attempt?.status === "submitted";
 
+  // The server decides whether the correct answers are released yet.
   useEffect(() => {
-    if (!attempt || attempt.status !== "submitted") return;
-    if (!canShowAnswers) return;
-    if (keys) return;
+    if (!testId || !isSubmitted) return;
     let cancelled = false;
-    const load = async () => {
-      try {
-        const k = await listPrivateQuestions(testId);
-        if (!cancelled) setKeys(k);
-      } catch (e) {
-        console.error(e);
-      }
-    };
-    load();
+    void getReleasedAnswerKeys(testId).then((r) => {
+      if (!cancelled) setRelease(r);
+    });
     return () => {
       cancelled = true;
     };
-  }, [attempt, canShowAnswers, keys, testId]);
-
-  // No Cloud Functions: attempt.score is written by client at auto-submit.
+  }, [isSubmitted, testId]);
 
   const correctIndexById = useMemo(() => {
     if (!keys) return new Map<string, number>();
@@ -150,7 +138,8 @@ export default function ExamResult() {
   }, [attempt, correctIndexById, keys, questions, test]);
 
   const sectionBreakdown = useMemo(() => {
-    if (!test || questions.length === 0 || !attempt) return null;
+    // Section marks are worked out from the keys, so wait until they are released.
+    if (!test || questions.length === 0 || !attempt || !keys) return null;
     const {
       isMultiPart,
       partAQuestions,
@@ -209,7 +198,7 @@ export default function ExamResult() {
       totalCorrect,
       grandTotalMarks,
     };
-  }, [attempt?.answers, correctIndexById, questions, test]);
+  }, [attempt?.answers, correctIndexById, keys, questions, test]);
 
   if (!user) return null;
 
@@ -573,12 +562,21 @@ export default function ExamResult() {
                 <Badge className="bg-emerald-100 text-emerald-800">
                   Correct answers shown
                 </Badge>
-              ) : canShowAnswers ? (
+              ) : !release ? (
                 <Badge variant="outline">Loading correct answers…</Badge>
               ) : (
                 <Badge variant="outline">Correct answers hidden</Badge>
               )}
             </div>
+            {release?.reason === "test_open" ? (
+              <p className="text-sm text-slate-600">
+                Correct answers appear here after the test closes.
+              </p>
+            ) : release?.reason === "error" ? (
+              <p className="text-sm text-rose-700">
+                Could not load the correct answers. Reload the page to try again.
+              </p>
+            ) : null}
 
             <div className="space-y-4">
               {questions.map((q, idx) => {

@@ -6,6 +6,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -39,6 +40,7 @@ export async function createLiveTestSession(params: {
     batchIds: params.batchIds || (params.batchId ? [params.batchId] : []),
     status: "active",
     startedAt: now,
+    startedAtServer: serverTimestamp(),
     startedByUid: params.adminUid,
     adminName: params.adminName,
     coHostId: params.coHostId,
@@ -202,6 +204,7 @@ export async function startScheduledTestNow(
   await updateDoc(ref, {
     status: "active",
     startedAt: now,
+    startedAtServer: serverTimestamp(),
     ...(adminUid ? { startedByUid: adminUid } : {}),
     ...(adminName ? { adminName } : {}),
   });

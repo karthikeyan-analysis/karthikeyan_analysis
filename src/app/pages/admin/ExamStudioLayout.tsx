@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Card, CardContent } from "../../components/ui/card";
 import { getExamTest, listAttemptsForAdmin, listPublicQuestions } from "../../features/exams/examApi";
 import type { ExamTest } from "../../features/exams/types";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 
 export default function ExamStudioLayout() {
   const { id } = useParams();
@@ -17,48 +16,73 @@ export default function ExamStudioLayout() {
   const [questionCount, setQuestionCount] = useState(0);
   const [attemptCount, setAttemptCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const loadedTestIdRef = useRef<string>("");
+
+  const loadWorkspace = useCallback(async (showSpinner: boolean) => {
+    if (!testId) return;
+    if (showSpinner) setLoading(true);
+    setLoadError("");
+    try {
+      const t = await getExamTest(testId);
+      setTest(t);
+      loadedTestIdRef.current = t ? testId : "";
+      if (!t) return;
+
+      const [qsRes, attRes] = await Promise.allSettled([
+        listPublicQuestions(testId),
+        listAttemptsForAdmin(testId),
+      ]);
+      if (qsRes.status === "fulfilled") {
+        setQuestionCount(qsRes.value.length);
+      } else {
+        setQuestionCount(t.totalQuestions || 0);
+      }
+      if (attRes.status === "fulfilled") {
+        setAttemptCount(attRes.value.length);
+      }
+    } catch (e: any) {
+      console.error(e);
+      if (showSpinner || loadedTestIdRef.current !== testId) {
+        setLoadError(e?.message || "Failed to load this test workspace. Please try again.");
+      }
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
+  }, [testId]);
 
   useEffect(() => {
     if (!testId) return;
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      try {
-        const [t, qs, attempts] = await Promise.all([
-          getExamTest(testId),
-          listPublicQuestions(testId),
-          listAttemptsForAdmin(testId),
-        ]);
-        if (cancelled) return;
-        setTest(t);
-        setQuestionCount(qs.length);
-        setAttemptCount(attempts.length);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [testId, location.pathname]);
-
-  const stepState = useMemo(() => {
-    if (!test) return { settingsDone: false, questionsDone: false, published: false };
-    return {
-      settingsDone: Boolean(test.title.trim() && test.subject.trim() && test.startAt && test.endAt),
-      questionsDone: questionCount > 0,
-      published: test.status === "published",
-    };
-  }, [questionCount, test]);
+    const isInitialForTest = loadedTestIdRef.current !== testId;
+    void loadWorkspace(isInitialForTest);
+  }, [testId, location.pathname, loadWorkspace]);
 
   const isResultsPage =
     location.pathname.includes(`/admin/tests/${testId}/results`) ||
     location.pathname.includes(`/admin/tests/${testId}/response-sheets`);
 
   if (loading) return <div className="text-sm text-slate-500">Loading test workspace...</div>;
+
+  if (loadError && !test) {
+    return (
+      <div className="space-y-4">
+        <Button variant="ghost" className="-ml-3" onClick={() => navigate("/admin/tests")}>
+          <ArrowLeft className="w-4 h-4 mr-2" />
+          Tests
+        </Button>
+        <Alert variant="destructive">
+          <AlertTitle>Could not load test</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3 mt-1">
+            <span>{loadError}</span>
+            <Button size="sm" variant="outline" onClick={() => void loadWorkspace(true)}>
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
 
   if (!test) {
     return (

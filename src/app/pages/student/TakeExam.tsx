@@ -22,12 +22,13 @@ import instruction9 from "../../../instructions/9.jpg";
 import {
   getAttempt,
   getExamTest,
-  listPrivateQuestions,
+  getReleasedAnswerKeys,
   listPublicQuestions,
   markRejoinApprovalUsed,
   requestRejoinApproval,
   saveAttemptProgress,
   startAttempt,
+  submitExamAttemptOnServer,
   subscribeToTest,
 } from "../../features/exams/examApi";
 import StudentPhotoImage from "../../components/StudentPhotoImage";
@@ -41,7 +42,6 @@ import { useData } from "../../context/DataContext";
 import type {
   ExamQuestionPrivate,
   ExamQuestionPublic,
-  ExamShowAnswersAfter,
   ExamTest,
 } from "../../features/exams/types";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
@@ -66,11 +66,7 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
-import { submitAttempt } from "../../features/exams/examApi";
-import {
-  computeAttemptScore,
-  formatPartLabel,
-} from "../../features/exams/examScoring";
+import { formatPartLabel } from "../../features/exams/examScoring";
 import { sha256Base64 } from "../../features/exams/password";
 import { ExamQuestionImageFrame } from "../../components/exams/ExamQuestionImageFrame";
 import {
@@ -135,17 +131,6 @@ function initialsFromName(name: string) {
   return (parts[0]![0] + parts[parts.length - 1]![0]).toUpperCase();
 }
 
-function canShowAnswers(params: {
-  showAnswersAfter: ExamShowAnswersAfter;
-  nowMs: number;
-  endAtMs: number;
-}) {
-  if (params.showAnswersAfter === "never") return false;
-  if (params.showAnswersAfter === "after_end")
-    return params.nowMs >= params.endAtMs;
-  return true;
-}
-
 export default function TakeExam({
   embeddedTestId,
   onEmbeddedClose,
@@ -203,6 +188,8 @@ export default function TakeExam({
     maxScore: number;
   } | null>(null);
   const [closedForNewAttempts, setClosedForNewAttempts] = useState(false);
+  const [testLoadError, setTestLoadError] = useState<string | null>(null);
+  const [testReloadKey, setTestReloadKey] = useState(0);
   const [questionsLoadError, setQuestionsLoadError] = useState<string | null>(null);
   const [questionsReloadKey, setQuestionsReloadKey] = useState(0);
   const [rejoinBlocked, setRejoinBlocked] = useState(false);
@@ -246,13 +233,14 @@ export default function TakeExam({
 
   const studentCamVideoRef = useRef<HTMLVideoElement>(null);
   useEffect(() => {
+    if (!liveSession?.id) return;
     try {
       camera.enableSource();
       camera.startBroadcasting();
     } catch (e) {
       console.warn("Student camera start notice:", e);
     }
-  }, [camera]);
+  }, [liveSession?.id, camera]);
 
   useEffect(() => {
     const sub = camera.broadcastTrack$.subscribe((bt) => {
@@ -331,8 +319,13 @@ export default function TakeExam({
 
   // Real-time listener for force-submit trigger or session end from Admin/Co-Host
   const forceSubmittedHandled = useRef(false);
+  // The listeners below outlive many renders; the ref gives them the current
+  // submit handler, so they never send stale answers.
+  const submitRef = useRef<(forcedByAdmin?: boolean) => Promise<void>>(
+    async () => {},
+  );
   useEffect(() => {
-    if (!liveSession?.id || !user?.id || attemptStatus === "submitted") return;
+    if (!liveSession?.id || !user?.id || attemptStatus !== "in_progress") return;
     const unsubPresence = subscribeToLiveTestPresence(
       liveSession.id,
       (list) => {
@@ -342,7 +335,7 @@ export default function TakeExam({
           toast.warning(
             "⚠️ Your exam has been force-submitted by the instructor.",
           );
-          void handleSubmit(true);
+          void submitRef.current(true);
         }
       },
     );
@@ -350,7 +343,7 @@ export default function TakeExam({
       if (sess?.status === "ended" && !forceSubmittedHandled.current) {
         forceSubmittedHandled.current = true;
         toast.warning("⚠️ The instructor has ended this live test session.");
-        void handleSubmit();
+        void submitRef.current();
       }
     });
     return () => {
@@ -611,12 +604,16 @@ export default function TakeExam({
 
     const load = async () => {
       setLoading(true);
+      setTestLoadError(null);
       try {
         const [t, existingAttempt] = await Promise.all([
           getExamTest(testId),
           getAttempt(testId, uid),
         ]);
-        if (!t) throw new Error("Exam not found");
+        if (!t) {
+          if (!cancelled) setTest(null);
+          return;
+        }
         if (cancelled) return;
 
         setTest(t);
@@ -636,8 +633,14 @@ export default function TakeExam({
           setPwVerified(!t.accessPasswordHash || alreadyOk || guestOk);
           if (guestOk) localStorage.setItem(pwSessionKey, "1");
         }
-      } catch (e) {
+      } catch (e: any) {
         console.error(e);
+        if (!cancelled) {
+          setTestLoadError(
+            e?.message ||
+              "Could not connect to load this exam. Check your internet connection and try again.",
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -647,7 +650,7 @@ export default function TakeExam({
     return () => {
       cancelled = true;
     };
-  }, [isGuestParticipant, pwSessionKey, testId, uid]);
+  }, [isGuestParticipant, pwSessionKey, testId, testReloadKey, uid]);
 
   // Eagerly pre-fetch questions as soon as testId + uid are available.
   // This runs while the student is still on the instructions / password screen,
@@ -738,12 +741,14 @@ export default function TakeExam({
           liveSession.status === "active" &&
           liveSession.startedAt,
         );
+        // Server times on both sides, matching the security rule for a restart.
+        const attemptStartMs = (attempt as any)?.startedAtServer?.toMillis?.();
+        const sessionStartMs = liveSession?.startedAtServer?.toMillis?.();
         const isStaleAttemptFromPreviousRun = Boolean(
-          attempt &&
           isLiveActiveSession &&
-          attempt.startedAt &&
-          new Date(attempt.startedAt).getTime() <
-            new Date(liveSession!.startedAt!).getTime(),
+          attemptStartMs != null &&
+          sessionStartMs != null &&
+          attemptStartMs < sessionStartMs,
         );
 
         if (!attempt || isStaleAttemptFromPreviousRun) {
@@ -776,7 +781,11 @@ export default function TakeExam({
             isGuest: isGuestParticipant,
             questionIds: qs.map((q) => q.id),
             hardEndAt: hardEnd,
+            liveSessionId: isStaleAttemptFromPreviousRun
+              ? liveSession!.id
+              : undefined,
           });
+          localStorage.removeItem(`exam_answers:${testId}:${uid}`);
           localStorage.setItem(examSessionKey, "1");
           setAttemptStartedAtIso(new Date().toISOString());
           setAttemptStatus("in_progress");
@@ -1080,29 +1089,21 @@ export default function TakeExam({
     try {
       setSubmitting(true);
       setSaving(true);
-      await saveAttemptProgress({ testId, uid, answers, markedForReview });
-      // Compute score (keys are readable only after submission and after hardEndAt per rules)
-      const keys = await listPrivateQuestions(testId);
-      setCorrectKeys(keys);
-      const keyById = new Map(keys.map((k) => [k.id, k.correctIndex]));
-
-      const result = computeAttemptScore({
-        questions,
-        correctIndexById: keyById,
-        answers,
-        negativeMarkPerWrong: test?.negativeMarkPerWrong,
-        parts: test?.partsMode === "multi" ? test.parts : undefined,
-      });
-
-      await submitAttempt({
+      // Keeps a copy in Firestore in case scoring fails. The rules refuse it
+      // long after time-up; the server then scores what was saved in time.
+      await withTimeout(
+        saveAttemptProgress({ testId, uid, answers, markedForReview }),
+        8_000,
+      ).catch((e) => console.warn("Final save failed", e));
+      const result = await submitExamAttemptOnServer({
         testId,
-        uid,
-        ...result,
+        answers,
+        liveSessionId: liveSession?.id,
       });
       localStorage.removeItem(examSessionKey);
       localStorage.removeItem(`exam_answers:${testId}:${uid}`);
       setAttemptStatus("submitted");
-      setAttemptSubmittedAtIso(new Date().toISOString());
+      setAttemptSubmittedAtIso(result.submittedAt || new Date().toISOString());
       setScore({ score: result.score, maxScore: result.maxScore });
       navigate(`/student/tests/${testId}/result`, {
         replace: true,
@@ -1115,12 +1116,15 @@ export default function TakeExam({
       });
       setTimeout(() => {
         autoSubmittedHandled.current = false;
+        forceSubmittedHandled.current = false;
       }, 5000);
     } finally {
       setSubmitting(false);
       setSaving(false);
     }
   };
+
+  submitRef.current = handleSubmit;
 
   // Automatically submit exam when the timer finishes.
   useEffect(() => {
@@ -1134,34 +1138,19 @@ export default function TakeExam({
     }
   }, [isAttemptActive, hardEndMs, nowTick, submitting, timeLeftSeconds]);
 
-  const showAnswers = useMemo(() => {
-    if (!test) return false;
-    if (!isAttemptSubmitted) return false;
-    const effectiveEndAtMs = hardEndMs ?? endAtMs;
-    const can =
-      canShowAnswers({
-        showAnswersAfter: test.showAnswersAfter,
-        nowMs: nowTick,
-        endAtMs: effectiveEndAtMs,
-      }) || false;
-    return can;
-  }, [endAtMs, hardEndMs, isAttemptSubmitted, nowTick, test]);
-
-  const ensureCorrectKeys = async () => {
-    if (!showAnswers) return;
-    if (correctKeys) return;
-    try {
-      const keys = await listPrivateQuestions(testId);
-      setCorrectKeys(keys);
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
+  // The server decides whether this student may see the correct answers yet.
   useEffect(() => {
-    void ensureCorrectKeys();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showAnswers]);
+    if (!testId || !isAttemptSubmitted) return;
+    let cancelled = false;
+    void getReleasedAnswerKeys(testId).then((release) => {
+      if (!cancelled) setCorrectKeys(release.keys);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAttemptSubmitted, testId]);
+
+  const showAnswers = isAttemptSubmitted && Boolean(correctKeys);
 
   const correctIndexById = useMemo(() => {
     if (!correctKeys) return new Map<string, number>();
@@ -1176,6 +1165,38 @@ export default function TakeExam({
         <div className="flex items-center gap-2 text-slate-600">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading exam...
         </div>
+      </div>
+    );
+  }
+
+  if (testLoadError) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center p-4">
+        <Card className="w-full max-w-md">
+          <CardContent className="p-6 space-y-4 text-center">
+            <XCircle className="w-10 h-10 text-red-500 mx-auto" />
+            <div>
+              <div className="text-lg font-semibold text-slate-900">
+                Couldn&apos;t load the exam
+              </div>
+              <p className="text-sm text-slate-600 mt-2">{testLoadError}</p>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700"
+                onClick={() => setTestReloadKey((k) => k + 1)}
+              >
+                Retry
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => navigate("/student/tests")}
+              >
+                Back to schedule
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }

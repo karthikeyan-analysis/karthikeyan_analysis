@@ -9,27 +9,43 @@ export function useStudentPhoto() {
   const { students } = useData();
 
   return useMemo(() => {
-    if (!user) {
+    if (!user || user.role !== "student") {
       return {
         photoURL: undefined as string | undefined,
         displaySrc: undefined as string | undefined,
       };
     }
 
-    let photoURL = user.photoURL?.trim() || undefined;
+    let photoURL: string | undefined;
+    const cachedUserPhoto = user.photoURL?.trim() || undefined;
 
-    if (!photoURL && user.studentRecordId) {
-      photoURL =
-        students.find((s) => s.id === user.studentRecordId)?.photoURL?.trim() ||
-        undefined;
+    if (user.studentRecordId) {
+      const matched = students.find((s) => s.id === user.studentRecordId);
+      if (matched) {
+        const studentDocPhoto = matched.photoURL?.trim() || undefined;
+        photoURL =
+          studentDocPhoto ??
+          (cachedUserPhoto && /googleusercontent\.com/i.test(cachedUserPhoto)
+            ? cachedUserPhoto
+            : undefined);
+      } else if (students.length === 0) {
+        photoURL = cachedUserPhoto;
+      }
     }
 
-    if (!photoURL && user.email) {
-      const email = user.email.trim().toLowerCase();
-      photoURL =
-        students
-          .find((s) => s.email?.trim().toLowerCase() === email)
-          ?.photoURL?.trim() || undefined;
+    if (!photoURL && !user.studentRecordId) {
+      const email = user.email?.trim().toLowerCase() || "";
+      if (email) {
+        const matches = students.filter(
+          (s) => s.email?.trim().toLowerCase() === email,
+        );
+        if (matches.length === 1) {
+          photoURL = matches[0]?.photoURL?.trim() || undefined;
+        }
+      }
+      if (!photoURL) {
+        photoURL = cachedUserPhoto;
+      }
     }
 
     return {

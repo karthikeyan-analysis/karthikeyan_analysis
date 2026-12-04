@@ -24,29 +24,33 @@ export default function ExamPublishPage() {
   const [test, setTest] = useState<ExamTest | null>(null);
   const [questionCount, setQuestionCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [downloadingPreview, setDownloadingPreview] = useState(false);
 
+  const loadPublishPanel = async () => {
+    if (!testId) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const t = await getExamTest(testId);
+      setTest(t);
+      if (t) {
+        const qs = await listPublicQuestions(testId).catch(() => []);
+        setQuestionCount(qs.length || t.totalQuestions || 0);
+      }
+    } catch (e: any) {
+      console.error(e);
+      setLoadError(e?.message || "Failed to load publish details.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!testId) return;
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      try {
-        const [t, qs] = await Promise.all([getExamTest(testId), listPublicQuestions(testId)]);
-        if (cancelled) return;
-        setTest(t);
-        setQuestionCount(qs.length);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
+    void loadPublishPanel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testId]);
 
   const warnings = useMemo(() => {
@@ -98,7 +102,21 @@ export default function ExamPublishPage() {
     }
   };
 
-  if (loading || !test) return <div className="text-sm text-slate-500">Loading publish panel...</div>;
+  if (loading) return <div className="text-sm text-slate-500">Loading publish panel...</div>;
+  if (loadError) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Could not load publish panel</AlertTitle>
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-3 mt-1">
+          <span>{loadError}</span>
+          <Button size="sm" variant="outline" onClick={() => void loadPublishPanel()}>
+            Retry
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (!test) return <div className="text-sm text-slate-500">Test not found.</div>;
 
   return (
     <div className="space-y-6">

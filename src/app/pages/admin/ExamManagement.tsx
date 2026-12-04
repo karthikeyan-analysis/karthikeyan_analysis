@@ -33,6 +33,7 @@ import {
   LayoutList,
   MoveRight,
   Radio,
+  RefreshCw,
   Rows3,
   Square,
   Trash2,
@@ -57,6 +58,7 @@ export default function ExamManagement() {
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [tests, setTests] = useState<ExamTest[]>([]);
   const [sortKey, setSortKey] = useState<TestSortKey>("newest");
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");
@@ -67,20 +69,57 @@ export default function ExamManagement() {
   const [bulkBatchId, setBulkBatchId] = useState<string>("");
   const [assigning, setAssigning] = useState(false);
 
+  const fetchExamsWithTimeout = () =>
+    Promise.race([
+      listExamTestsForAdmin(),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                "Loading exams timed out. Check your internet connection and click Retry.",
+              ),
+            ),
+          20_000,
+        ),
+      ),
+    ]);
+
+  const reloadTests = async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      setTests(await fetchExamsWithTimeout());
+    } catch (e: any) {
+      console.error(e);
+      setLoadError(
+        e?.message || "Failed to load exams. Check your connection and try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
+      setLoadError("");
       try {
-        const t = await listExamTestsForAdmin();
+        const t = await fetchExamsWithTimeout();
         if (!cancelled) setTests(t);
-      } catch (e) {
+      } catch (e: any) {
         console.error(e);
+        if (!cancelled) {
+          setLoadError(
+            e?.message || "Failed to load exams. Check your connection and try again.",
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
-    load();
+    void load();
     return () => { cancelled = true; };
   }, []);
 
@@ -414,6 +453,17 @@ export default function ExamManagement() {
 
       {loading ? (
         <Card><CardContent className="pt-6 text-sm text-slate-500">Loading exams...</CardContent></Card>
+      ) : loadError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Could not load exams</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3 mt-1">
+            <span>{loadError}</span>
+            <Button size="sm" variant="outline" onClick={() => void reloadTests()}>
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : tests.length === 0 ? (
         <Card><CardContent className="pt-6 text-sm text-slate-500">No exams yet.</CardContent></Card>
       ) : viewMode === "grouped" ? (

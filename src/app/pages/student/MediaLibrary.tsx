@@ -95,6 +95,9 @@ export default function MediaLibrary() {
         }
       });
       setLiveClassRecordings(recs);
+    }, (err) => {
+      console.warn("Could not subscribe to live class recordings:", err);
+      setLiveClassRecordings([]);
     });
     return () => unsub();
   }, [user?.batchId]);

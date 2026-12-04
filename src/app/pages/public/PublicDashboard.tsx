@@ -4,7 +4,7 @@ import { usePublicAuth } from "../../context/PublicAuthContext";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
-import { collection, getDocs, query, where, orderBy } from "firebase/firestore";
+import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "../../../config/firebase";
 import type { ExamTest } from "../../features/exams/types";
 import {
@@ -38,10 +38,11 @@ export default function PublicDashboard() {
           query(
             collection(db, "examTests"),
             where("status", "==", "published"),
-            orderBy("startAt", "asc"),
           ),
         );
-        const all = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ExamTest[];
+        const all = (
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ExamTest[]
+        ).sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
         // Show tests that have a passcode (public access) or are generally open
         const visible = all.filter(
           (t) => t.accessPasswordHash || (t.visibility as string) === "ALL" || (t as any).isPublicTest === true,

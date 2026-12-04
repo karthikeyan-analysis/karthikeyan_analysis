@@ -14,9 +14,11 @@ import {
   getExamTest,
   listPrivateQuestions,
   listPublicQuestions,
+  newExamQuestionId,
+  saveQuestionsBatch,
   updateExamTest,
   uploadQuestionImage,
-  upsertQuestion,
+  type ImportQuestionsResult,
 } from "../../features/exams/examApi";
 import {
   DEFAULT_MARKS_PER_QUESTION,
@@ -32,7 +34,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { Plus, Save, Trash2 } from "lucide-react";
+import { Import, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { ImportQuestionsDialog } from "../../components/exams/ImportQuestionsDialog";
 
 type EditorQuestion = {
   localId: string;
@@ -90,17 +93,41 @@ function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }
 
+/** Editable fields only; used to detect unsaved changes. */
+function editorSnapshot(q: EditorQuestion) {
+  return JSON.stringify([
+    q.text,
+    q.options,
+    q.correctIndex,
+    q.marks,
+    q.imageUrl,
+    q.partId || "",
+    Boolean(q.imageFile),
+  ]);
+}
+
 export default function ExamQuestionsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const testId = id || "";
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [savingAll, setSavingAll] = useState(false);
+  const [saveProgress, setSaveProgress] = useState("");
   const [test, setTest] = useState<ExamTest | null>(null);
   const [questions, setQuestions] = useState<ExamQuestionPublic[]>([]);
   const [editorQuestions, setEditorQuestions] = useState<EditorQuestion[]>([]);
   const [savingDefaultMarks, setSavingDefaultMarks] = useState(false);
+  const [savedSnapshots, setSavedSnapshots] = useState<Record<string, string>>({});
+  const [importOpen, setImportOpen] = useState(false);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const objectUrlsRef = useRef<Set<string>>(new Set());
+
+  const revokePreviewUrl = (url?: string) => {
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    objectUrlsRef.current.delete(url);
+  };
 
   const testDefaultMarks = normalizeQuestionMarks(
     test?.defaultMarksPerQuestion,
@@ -108,6 +135,7 @@ export default function ExamQuestionsPage() {
   ) as QuestionMarkOption;
 
   const loadData = async () => {
+    setLoadError("");
     const [t, qs, privateQs] = await Promise.all([
       getExamTest(testId),
       listPublicQuestions(testId),
@@ -116,7 +144,31 @@ export default function ExamQuestionsPage() {
     const keyById = new Map(privateQs.map((x) => [x.id, x.correctIndex]));
     setTest(t);
     setQuestions(qs);
-    setEditorQuestions(qs.map((q) => fromPublicQuestion(q, keyById.get(q.id))));
+    setEditorQuestions((prev) => {
+      prev.forEach((q) => revokePreviewUrl(q.imagePreviewUrl));
+      return prev;
+    });
+    const loaded = qs.map((q) => fromPublicQuestion(q, keyById.get(q.id)));
+    setEditorQuestions(loaded);
+    setSavedSnapshots(
+      Object.fromEntries(loaded.map((q) => [q.localId, editorSnapshot(q)])),
+    );
+  };
+
+  const reloadPage = async () => {
+    if (!testId) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      await loadData();
+    } catch (e: any) {
+      console.error(e);
+      setLoadError(
+        e?.message || "Could not load questions from the server. Check your connection and try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -124,10 +176,16 @@ export default function ExamQuestionsPage() {
     let cancelled = false;
     const run = async () => {
       setLoading(true);
+      setLoadError("");
       try {
         await loadData();
-      } catch (e) {
+      } catch (e: any) {
         console.error(e);
+        if (!cancelled) {
+          setLoadError(
+            e?.message || "Could not load questions from the server. Check your connection and try again.",
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -135,12 +193,8 @@ export default function ExamQuestionsPage() {
     void run();
     return () => {
       cancelled = true;
-      setEditorQuestions((prev) => {
-        prev.forEach((q) => {
-          if (q.imagePreviewUrl) URL.revokeObjectURL(q.imagePreviewUrl);
-        });
-        return prev;
-      });
+      objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      objectUrlsRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testId]);
@@ -196,13 +250,15 @@ export default function ExamQuestionsPage() {
 
   const attachImageFile = (localId: string, file: File | null) => {
     updateQuestion(localId, (q) => {
-      if (q.imagePreviewUrl) URL.revokeObjectURL(q.imagePreviewUrl);
+      revokePreviewUrl(q.imagePreviewUrl);
       if (!file) return { ...q, imageFile: null, imagePreviewUrl: "" };
-      return { ...q, imageFile: file, imagePreviewUrl: URL.createObjectURL(file) };
+      const previewUrl = URL.createObjectURL(file);
+      objectUrlsRef.current.add(previewUrl);
+      return { ...q, imageFile: file, imagePreviewUrl: previewUrl };
     });
   };
 
-  const handlePasteImage = (localId: string, e: ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePasteImage = (localId: string, e: ClipboardEvent<HTMLElement>) => {
     const items = Array.from(e.clipboardData?.items || []);
     const imgItem = items.find((item) => item.type.startsWith("image/"));
     if (!imgItem) return;
@@ -279,18 +335,19 @@ export default function ExamQuestionsPage() {
     if (!confirm("Delete this question?")) return;
     const target = editorQuestions.find((q) => q.localId === localId);
     if (!target) return;
-    if (target.imagePreviewUrl) URL.revokeObjectURL(target.imagePreviewUrl);
-    try {
-      if (target.questionId) {
+    if (target.questionId) {
+      try {
         await deleteQuestion(testId, target.questionId);
         const updated = await listPublicQuestions(testId);
         setQuestions(updated);
+      } catch (e) {
+        console.error(e);
+        alert("Delete failed.");
+        return;
       }
-      setEditorQuestions((prev) => prev.filter((q) => q.localId !== localId));
-    } catch (e) {
-      console.error(e);
-      alert("Delete failed.");
     }
+    revokePreviewUrl(target.imagePreviewUrl);
+    setEditorQuestions((prev) => prev.filter((q) => q.localId !== localId));
   };
 
   const validateQuestion = (q: EditorQuestion, index: number) => {
@@ -319,66 +376,161 @@ export default function ExamQuestionsPage() {
     }
 
     setSavingAll(true);
+    setSaveProgress("");
     try {
+      // Pre-assign Firestore IDs so retries never create duplicate questions.
+      const assignedIdByLocalId = new Map<string, string>();
+      const prepared = ordered.map((q) => {
+        const qid = q.questionId || newExamQuestionId(testId);
+        assignedIdByLocalId.set(q.localId, qid);
+        return { ...q, questionId: qid };
+      });
+      setEditorQuestions((prev) =>
+        prev.map((q) => {
+          const qid = assignedIdByLocalId.get(q.localId);
+          return qid && !q.questionId ? { ...q, questionId: qid } : q;
+        }),
+      );
+
+      // Upload pending screenshots with bounded concurrency before committing to Firestore.
+      const withFiles = prepared
+        .map((q, idx) => ({ q, pos: idx + 1 }))
+        .filter(({ q }) => Boolean(q.imageFile));
+      const uploadedUrlByLocalId = new Map<string, string>();
+      if (withFiles.length > 0) {
+        let completed = 0;
+        setSaveProgress(`Uploading image 1 of ${withFiles.length}...`);
+        const CONCURRENCY = 4;
+        for (let i = 0; i < withFiles.length; i += CONCURRENCY) {
+          const chunk = withFiles.slice(i, i + CONCURRENCY);
+          await Promise.all(
+            chunk.map(async ({ q, pos }) => {
+              try {
+                const url = await uploadQuestionImage({
+                  testId,
+                  questionId: q.questionId,
+                  file: q.imageFile!,
+                });
+                uploadedUrlByLocalId.set(q.localId, url);
+                completed += 1;
+                setSaveProgress(
+                  `Uploading images (${completed}/${withFiles.length})...`,
+                );
+              } catch (err: any) {
+                throw new Error(
+                  `Question ${pos}: failed to upload image (${err?.message || err?.code || "upload error"})`,
+                );
+              }
+            }),
+          );
+        }
+
+        // Persist uploaded URLs into state immediately in case the final batch fails.
+        setEditorQuestions((prev) =>
+          prev.map((q) => {
+            const uploaded = uploadedUrlByLocalId.get(q.localId);
+            if (!uploaded) return q;
+            revokePreviewUrl(q.imagePreviewUrl);
+            return {
+              ...q,
+              imageUrl: uploaded,
+              imageFile: null,
+              imagePreviewUrl: "",
+            };
+          }),
+        );
+      }
+
+      setSaveProgress("Saving questions...");
       const partCounters: Record<string, number> = {};
-      for (let i = 0; i < ordered.length; i += 1) {
-        const q = ordered[i];
+      const publicForPartCalc: ExamQuestionPublic[] = [];
+      const items = prepared.map((q, i) => {
         const options = q.options.map((x) => x.trim()).filter(Boolean);
         let partQuestionNo: number | undefined;
         if (isMultiPart && q.partId) {
           partCounters[q.partId] = (partCounters[q.partId] || 0) + 1;
           partQuestionNo = partCounters[q.partId];
         }
-        const publicData = {
+        const marks = normalizeQuestionMarks(q.marks, testDefaultMarks);
+        const imageUrl = (
+          uploadedUrlByLocalId.get(q.localId) ?? q.imageUrl
+        ).trim();
+        const publicData: Omit<ExamQuestionPublic, "id"> = {
           questionNo: i + 1,
           text: q.text.trim(),
-          imageUrl: q.imageUrl.trim(),
+          imageUrl,
           options,
-          marks: normalizeQuestionMarks(q.marks, testDefaultMarks),
+          marks,
           ...(isMultiPart && q.partId ? { partId: q.partId } : {}),
           ...(partQuestionNo != null ? { partQuestionNo } : {}),
         };
+        publicForPartCalc.push({ id: q.questionId, ...publicData });
         // Only store an answer key when the admin actually picked one.
         const privateData =
           q.correctIndex == null
             ? undefined
             : { correctIndex: clamp(q.correctIndex, 0, options.length - 1) };
-        const questionId = await upsertQuestion({
-          testId,
+        return {
           questionId: q.questionId,
           publicData,
           privateData,
-        });
+        };
+      });
 
-        if (q.imageFile) {
-          const uploadedUrl = await uploadQuestionImage({
-            testId,
-            questionId,
-            file: q.imageFile,
-          });
-          await upsertQuestion({
-            testId,
-            questionId,
-            publicData: { ...publicData, imageUrl: uploadedUrl },
-            privateData,
-          });
-        }
-      }
-
-      if (isMultiPart && test?.parts) {
-        const freshQuestions = await listPublicQuestions(testId);
-        const updatedParts = recomputePartTotals(test.parts, freshQuestions);
-        await updateExamTest(testId, { parts: updatedParts });
-      }
+      const totalMarks = publicForPartCalc.reduce(
+        (acc, q) => acc + (q.marks || 0),
+        0,
+      );
+      await saveQuestionsBatch({
+        testId,
+        items,
+        testUpdates: {
+          totalQuestions: publicForPartCalc.length,
+          totalMarks,
+          ...(isMultiPart && test?.parts
+            ? { parts: recomputePartTotals(test.parts, publicForPartCalc) }
+            : {}),
+        },
+      });
 
       await loadData();
       alert("Questions saved.");
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      alert("Failed to save questions.");
+      alert(e?.message || "Failed to save questions.");
     } finally {
+      setSaveProgress("");
       setSavingAll(false);
     }
+  };
+
+  const canImport = test?.status === "draft";
+
+  const openImport = () => {
+    // Importing reloads the list, which would discard unsaved edits.
+    if (editorQuestions.some((q) => savedSnapshots[q.localId] !== editorSnapshot(q))) {
+      alert("Click Save All first. You have unsaved question changes.");
+      return;
+    }
+    setImportOpen(true);
+  };
+
+  const handleImported = async (result: ImportQuestionsResult) => {
+    setImportOpen(false);
+    const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
+    const lines = [`Imported ${plural(result.imported)}.`];
+    if (result.skipped) lines.push(`Skipped ${plural(result.skipped)} already in this test.`);
+    if (result.missing) lines.push(`Not found in the source test: ${plural(result.missing)}.`);
+    if (result.withoutAnswerKey) {
+      lines.push(`No answer key on ${plural(result.withoutAnswerKey)}. Select the correct option and save.`);
+    }
+    try {
+      await loadData();
+    } catch (e) {
+      console.error(e);
+      lines.push("The list could not be refreshed. Reload the page before editing.");
+    }
+    alert(lines.join("\n"));
   };
 
   const renderQuestionCard = (q: EditorQuestion, displayPos: number) => (
@@ -414,11 +566,13 @@ export default function ExamQuestionsPage() {
         ) : null}
         <div className="space-y-2">
           <Label>Question (type or paste screenshot)</Label>
-          <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
+          <div
+            className="rounded-xl border border-slate-200 bg-white p-3 space-y-3"
+            onPaste={(e) => handlePasteImage(q.localId, e)}
+          >
             <Textarea
               value={q.text}
               onChange={(e) => updateQuestion(q.localId, (prev) => ({ ...prev, text: e.target.value }))}
-              onPaste={(e) => handlePasteImage(q.localId, e)}
               placeholder="Type your question here, or paste an image (Ctrl+V)."
               className="min-h-24 border-slate-200"
             />
@@ -449,7 +603,11 @@ export default function ExamQuestionsPage() {
                 type="file"
                 accept="image/*"
                 className="hidden"
-                onChange={(e) => attachImageFile(q.localId, e.target.files?.[0] || null)}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  e.currentTarget.value = "";
+                  attachImageFile(q.localId, file);
+                }}
               />
               <Button
                 type="button"
@@ -532,6 +690,19 @@ export default function ExamQuestionsPage() {
   );
 
   if (loading) return <div className="text-sm text-slate-500">Loading questions...</div>;
+  if (loadError) {
+    return (
+      <Card>
+        <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3 text-sm text-rose-700">
+          <span>{loadError}</span>
+          <Button size="sm" variant="outline" onClick={() => void reloadPage()}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -614,11 +785,19 @@ export default function ExamQuestionsPage() {
             </Button>
             <Button
               variant="outline"
+              onClick={openImport}
+              disabled={!canImport || savingAll}
+            >
+              <Import className="w-4 h-4 mr-2" />
+              Import from Existing Tests
+            </Button>
+            <Button
+              variant="outline"
               onClick={() => void saveAll()}
               disabled={savingAll || editorQuestions.length === 0}
             >
               <Save className="w-4 h-4 mr-2" />
-              {savingAll ? "Saving..." : "Save All"}
+              {savingAll ? (saveProgress || "Saving...") : "Save All"}
             </Button>
             <Button
               variant="outline"
@@ -631,9 +810,19 @@ export default function ExamQuestionsPage() {
           <div className="mt-2 text-center text-[11px] text-slate-500">
             {editorQuestions.length} question{editorQuestions.length === 1 ? "" : "s"} •{" "}
             {test?.totalMarks || 0} marks
+            {canImport ? null : " • Import is available only for draft tests"}
           </div>
         </div>
       </div>
+
+      {importOpen && test ? (
+        <ImportQuestionsDialog
+          targetTest={test}
+          existingQuestions={questions}
+          onClose={() => setImportOpen(false)}
+          onImported={(result) => void handleImported(result)}
+        />
+      ) : null}
     </div>
   );
 }

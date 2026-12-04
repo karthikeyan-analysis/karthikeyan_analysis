@@ -739,7 +739,7 @@ export default function ConductLiveTest() {
           base["TOTAL MARKS"] = r.grandTotalMarks;
         } else {
           base["Questions Attempted"] =
-            `${r.totalAttempted} / ${totalQuestions}`;
+            `${r.totalAttempted} / ${qs.length}`;
           base["Total Correct"] = r.totalCorrect;
           base["Total Wrong"] = r.totalWrong;
           base["Total Unanswered"] = r.totalUnanswered;

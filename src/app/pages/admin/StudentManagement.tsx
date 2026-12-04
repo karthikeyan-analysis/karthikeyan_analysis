@@ -677,7 +677,9 @@ export default function StudentManagement() {
         string
       >
     > = {};
-    const sample = sampleRows.slice(0, 15);
+    const sample = sampleRows
+      .filter((r) => Object.values(r).some((v) => String(v ?? "").trim() !== ""))
+      .slice(0, 15);
 
     for (const h of headers) {
       const field = guessFieldFromHeader(h);
@@ -804,10 +806,12 @@ export default function StudentManagement() {
       defval: "",
       raw: false,
       range: headerRowIndex,
+      blankrows: true,
     });
     if (!rows.length) throw new Error("No rows found in the first sheet.");
 
-    const headers = Object.keys(rows[0] || {});
+    const firstRowWithKeys = rows.find((r) => Object.keys(r).length > 0);
+    const headers = Object.keys(firstRowWithKeys || {});
     const mapping = inferMappingFromValues(headers, rows);
 
     if (!mapping.email) {

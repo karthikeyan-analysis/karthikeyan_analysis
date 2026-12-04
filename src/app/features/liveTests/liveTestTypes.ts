@@ -19,6 +19,8 @@ export interface LiveTestSession {
   batchIds?: string[];
   status: LiveTestSessionStatus;
   startedAt?: string; // ISO String
+  /** Server time of the start; the security rules compare it with attempts. */
+  startedAtServer?: any;
   startedByUid?: string;
   adminName?: string;
   durationMinutes: number;

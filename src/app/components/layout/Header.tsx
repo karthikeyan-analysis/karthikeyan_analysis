@@ -51,7 +51,8 @@ export default function Header({ onMenuClick }: HeaderProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const { displaySrc: avatarSrc } = useStudentPhoto();
+  const { displaySrc: studentAvatarSrc } = useStudentPhoto();
+  const avatarSrc = user?.role === "student" ? studentAvatarSrc : undefined;
 
   const isCohost = user?.adminKind === "cohost";
   const { panel, title } = useMemo(

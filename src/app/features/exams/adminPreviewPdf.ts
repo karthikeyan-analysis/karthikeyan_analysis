@@ -19,6 +19,22 @@ function optionLetter(index?: number) {
   return String.fromCharCode(65 + index);
 }
 
+/**
+ * The question editor stores bare placeholder labels ("A".."E") when the admin
+ * only uploaded the question (no real choice text). Those are not real choices,
+ * so the preview must not print them. Choices count as uploaded only when at
+ * least one option has text beyond its own letter label (e.g. "A", "A.", "(A)").
+ */
+function hasRealChoices(options?: string[]) {
+  return (options || []).some((option, index) => {
+    const text = String(option || "").trim();
+    if (!text) return false;
+    const letter = String.fromCharCode(65 + index);
+    const normalized = text.replace(/^[\s([]*|[\s)\].:-]*$/g, "").toUpperCase();
+    return normalized !== letter;
+  });
+}
+
 type AdminPreviewPdfParams = {
   test: ExamTest;
   questions: ExamQuestionPublic[];
@@ -32,12 +48,15 @@ function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams)
   const questionCards = questions.map((question, index) => {
     const correctIndex = keyById.get(question.id);
     const correctLetter = optionLetter(correctIndex);
+    const showChoices = hasRealChoices(question.options);
     const correctText =
-      correctIndex == null ? "" : String(question.options?.[correctIndex] || "").trim();
+      correctIndex == null || !showChoices
+        ? ""
+        : String(question.options?.[correctIndex] || "").trim();
     const imageHtml = question.imageUrl
       ? `<div class="image-wrap"><img src="${escapeHtml(question.imageUrl)}" alt="Question ${index + 1}" /></div>`
       : "";
-    const optionsHtml = (question.options || [])
+    const optionsHtml = (showChoices ? question.options || [] : [])
       .map((option, optionIndex) => {
         const isCorrect = optionIndex === correctIndex;
         return `<div class="option ${isCorrect ? "correct" : ""}">
@@ -57,7 +76,7 @@ function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams)
         <div class="marks">${escapeHtml(String(question.marks || 0))} mark${Number(question.marks || 0) === 1 ? "" : "s"}</div>
       </div>
       ${imageHtml}
-      <div class="options">${optionsHtml}</div>
+      ${optionsHtml ? `<div class="options">${optionsHtml}</div>` : ""}
       ${
         correctIndex == null
           ? ""

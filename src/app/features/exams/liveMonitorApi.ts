@@ -1,4 +1,4 @@
-import { collectionGroup, onSnapshot, query, where } from "firebase/firestore";
+import { collectionGroup, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { db } from "../../../config/firebase";
 import type { ExamAttempt } from "./types";
 
@@ -12,7 +12,12 @@ export function subscribeInProgressAttempts(
   onData: (items: LiveAttemptSnapshot[]) => void,
   onError?: (error: Error) => void,
 ): () => void {
-  const q = query(collectionGroup(db, "attempts"), where("status", "==", "in_progress"));
+  // Matches the deployed composite COLLECTION_GROUP index (status ASC, startedAt DESC).
+  const q = query(
+    collectionGroup(db, "attempts"),
+    where("status", "==", "in_progress"),
+    orderBy("startedAt", "desc"),
+  );
 
   return onSnapshot(
     q,

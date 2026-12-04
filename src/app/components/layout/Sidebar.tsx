@@ -64,8 +64,20 @@ export default function Sidebar({ isOpen = true, onClose }: SidebarProps) {
   const [activeLiveTestCount, setActiveLiveTestCount] = useState(0);
 
   useEffect(() => {
+    if (!user?.id) {
+      setActiveLiveTestCount(0);
+      return;
+    }
+
+    const studentBatchId = user.batchId;
+    let activeSessionsCount = 0;
+    let liveClassActiveTests = 0;
+
+    const emitCount = () => {
+      setActiveLiveTestCount(activeSessionsCount + liveClassActiveTests);
+    };
+
     const unsub1 = subscribeAllActiveLiveTestSessions((sessions) => {
-      const studentBatchId = user?.batchId;
       const relevantSessions = sessions.filter((s) => {
         if (s.status !== "active") return false;
         if (!studentBatchId) return true;
@@ -74,40 +86,43 @@ export default function Sidebar({ isOpen = true, onClose }: SidebarProps) {
           s.batchIds &&
           Array.isArray(s.batchIds) &&
           s.batchIds.includes(studentBatchId)
-        )
+        ) {
           return true;
+        }
         return false;
       });
-
-      const activeSessionsCount = relevantSessions.length;
-
-      const q2 = query(
-        collection(db, "liveClasses"),
-        where("status", "==", "active"),
-      );
-      onSnapshot(
-        q2,
-        (snap2) => {
-          const liveClassActiveTests = snap2.docs.filter((d) => {
-            const data = d.data();
-            if (!data.liveTestId || data.liveTestActive !== true) return false;
-            if (!studentBatchId) return true;
-            const bIds: string[] =
-              data.batchIds || (data.batchId ? [data.batchId] : []);
-            return bIds.includes(studentBatchId);
-          }).length;
-          setActiveLiveTestCount(activeSessionsCount + liveClassActiveTests);
-        },
-        () => {
-          setActiveLiveTestCount(activeSessionsCount);
-        },
-      );
+      activeSessionsCount = relevantSessions.length;
+      emitCount();
     });
 
+    const q2 = query(
+      collection(db, "liveClasses"),
+      where("status", "==", "active"),
+    );
+    const unsub2 = onSnapshot(
+      q2,
+      (snap2) => {
+        liveClassActiveTests = snap2.docs.filter((d) => {
+          const data = d.data();
+          if (!data.liveTestId || data.liveTestActive !== true) return false;
+          if (!studentBatchId) return true;
+          const bIds: string[] =
+            data.batchIds || (data.batchId ? [data.batchId] : []);
+          return bIds.includes(studentBatchId);
+        }).length;
+        emitCount();
+      },
+      () => {
+        liveClassActiveTests = 0;
+        emitCount();
+      },
+    );
+
     return () => {
+      unsub2();
       unsub1();
     };
-  }, [user?.batchId]);
+  }, [user?.id, user?.batchId]);
 
   // Category Definitions with all sub-pages & tabs in side drawer
   const adminCategories: PrimaryCategory[] = [

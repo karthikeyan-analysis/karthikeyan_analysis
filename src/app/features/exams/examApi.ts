@@ -19,7 +19,8 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
-import { db } from "../../../config/firebase";
+import { httpsCallable } from "firebase/functions";
+import { db, functions } from "../../../config/firebase";
 import { storage } from "../../../config/firebase";
 import {
   allowsPasscodeGuestAccess,
@@ -27,7 +28,9 @@ import {
 } from "./settings";
 import { examIncludesBatch } from "./examBatchUtils";
 import { sha256Base64 } from "./password";
-import { computeAttemptScore } from "./examScoring";
+import { computeAttemptScore, recomputePartTotals } from "./examScoring";
+import type { QuestionMarkOption } from "./examMarks";
+import { planQuestionImport, type ImportCandidate } from "./questionImport";
 import type {
   ExamAttempt,
   ExamAttemptPartResult,
@@ -45,6 +48,10 @@ export function examTestRef(testId: string) {
 
 export function examQuestionsPublicCol(testId: string) {
   return collection(db, TESTS, testId, "questionsPublic");
+}
+
+export function newExamQuestionId(testId: string): string {
+  return doc(examQuestionsPublicCol(testId)).id;
 }
 
 export function examQuestionsPrivateCol(testId: string) {
@@ -321,6 +328,63 @@ export async function listPrivateQuestions(
   })) as ExamQuestionPrivate[];
 }
 
+export function createQuestionId(testId: string): string {
+  return doc(examQuestionsPublicCol(testId)).id;
+}
+
+/** Chunked batch save for questions, answer keys, and test totals/parts. */
+export async function saveQuestionsBatch(params: {
+  testId: string;
+  items: {
+    questionId: string;
+    publicData: Omit<ExamQuestionPublic, "id">;
+    privateData?: Omit<ExamQuestionPrivate, "id">;
+  }[];
+  testUpdates?: Partial<ExamTest>;
+}): Promise<void> {
+  const { testId, items, testUpdates } = params;
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  for (const item of items) {
+    ops.push((batch) => {
+      batch.set(
+        doc(examQuestionsPublicCol(testId), item.questionId),
+        item.publicData,
+        { merge: true },
+      );
+    });
+    if (item.privateData) {
+      ops.push((batch) => {
+        batch.set(
+          doc(examQuestionsPrivateCol(testId), item.questionId),
+          item.privateData,
+          { merge: true },
+        );
+      });
+    }
+  }
+
+  if (testUpdates) {
+    ops.push((batch) => {
+      batch.update(examTestRef(testId), {
+        ...testUpdates,
+        updatedAt: new Date().toISOString(),
+        updatedAtServer: serverTimestamp(),
+      } as any);
+    });
+  }
+
+  // Keep each batch well below Firestore's 500-operation ceiling.
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    for (const apply of ops.slice(i, i + CHUNK_SIZE)) {
+      apply(batch);
+    }
+    await batch.commit();
+  }
+}
+
 export async function upsertQuestion(params: {
   testId: string;
   questionId?: string;
@@ -342,6 +406,116 @@ export async function upsertQuestion(params: {
       : Promise.resolve(),
   ]);
   return id;
+}
+
+/** Firestore's limit for one atomic batch. */
+const MAX_BATCH_WRITES = 500;
+
+export interface ImportQuestionsResult {
+  imported: number;
+  /** Already present in the target test. */
+  skipped: number;
+  /** Selected, but deleted from the source test before the import ran. */
+  missing: number;
+  /** Imported questions that have no answer key. */
+  withoutAnswerKey: number;
+}
+
+/**
+ * Copies questions and their answer keys from other tests into a draft test.
+ * Copies get new IDs, so editing them never changes the source. Images are
+ * shared by URL (replacing an image on a copy uploads a new file). All writes
+ * go in one batch: either everything is imported or nothing is.
+ */
+export async function importQuestions(params: {
+  targetTestId: string;
+  selections: { testId: string; questionIds: string[] }[];
+  /** Required when the target test has multiple parts. */
+  partId?: string;
+}): Promise<ImportQuestionsResult> {
+  const { targetTestId, selections, partId } = params;
+  const target = await getExamTest(targetTestId);
+  if (!target) throw new Error("This test no longer exists.");
+  if (target.status !== "draft") {
+    throw new Error("Questions can only be imported into a draft test.");
+  }
+  const parts =
+    target.partsMode === "multi" && target.parts?.length
+      ? target.parts
+      : undefined;
+  if (parts && !parts.some((p) => p.id === partId)) {
+    throw new Error("Choose which part should receive the questions.");
+  }
+
+  let missing = 0;
+  const candidates: ImportCandidate[] = [];
+  for (const selection of selections) {
+    if (selection.testId === targetTestId) continue;
+    const [questions, keys] = await Promise.all([
+      listPublicQuestions(selection.testId),
+      listPrivateQuestions(selection.testId),
+    ]);
+    const wanted = new Set(selection.questionIds);
+    const keyById = new Map(keys.map((k) => [k.id, k]));
+    const found = questions.filter((q) => wanted.has(q.id));
+    missing += wanted.size - found.length;
+    for (const question of found) {
+      candidates.push({
+        sourceTestId: selection.testId,
+        question,
+        answerKey: keyById.get(question.id),
+      });
+    }
+  }
+
+  const plan = planQuestionImport({
+    targetTestId,
+    existing: await listPublicQuestions(targetTestId),
+    candidates,
+    parts,
+    partId,
+    defaultMarks: target.defaultMarksPerQuestion as QuestionMarkOption,
+  });
+  const result: ImportQuestionsResult = {
+    imported: plan.created.length,
+    skipped: plan.skipped,
+    missing,
+    withoutAnswerKey: plan.created.filter(
+      (q) => q.privateData?.correctIndex == null,
+    ).length,
+  };
+  if (plan.created.length === 0) return result;
+
+  // Two docs per new question, one per renumbered question, one for the test.
+  const writes = plan.created.length * 2 + plan.renumbered.length + 1;
+  if (writes > MAX_BATCH_WRITES) {
+    throw new Error(
+      "Too many questions for one import. Select fewer and import in groups.",
+    );
+  }
+
+  const batch = writeBatch(db);
+  for (const { publicData, privateData } of plan.created) {
+    const id = doc(examQuestionsPublicCol(targetTestId)).id;
+    batch.set(doc(examQuestionsPublicCol(targetTestId), id), publicData);
+    if (privateData) {
+      batch.set(doc(examQuestionsPrivateCol(targetTestId), id), privateData);
+    }
+  }
+  for (const { id, ...numbering } of plan.renumbered) {
+    batch.set(doc(examQuestionsPublicCol(targetTestId), id), numbering, {
+      merge: true,
+    });
+  }
+  batch.update(examTestRef(targetTestId), {
+    totalQuestions: plan.allQuestions.length,
+    totalMarks: plan.allQuestions.reduce((sum, q) => sum + q.marks, 0),
+    ...(parts ? { parts: recomputePartTotals(parts, plan.allQuestions) } : {}),
+    updatedAt: new Date().toISOString(),
+    updatedAtServer: serverTimestamp(),
+  });
+  await batch.commit();
+  return result;
 }
 
 export async function uploadQuestionImage(params: {
@@ -385,29 +559,75 @@ export async function startAttempt(params: {
   isGuest?: boolean;
   questionIds: string[];
   hardEndAt?: string;
+  /** Set only to replace an older attempt because a new live session has started. */
+  liveSessionId?: string;
 }): Promise<void> {
   const now = new Date().toISOString();
   const answers: Record<string, number | null> = {};
   params.questionIds.forEach((id) => (answers[id] = null));
 
   if (params.studentRecordId) {
-    const existingForStudent = await getDocs(
-      query(
-        examAttemptsCol(params.testId),
-        where("studentRecordId", "==", params.studentRecordId),
-        limit(1),
-      ),
-    );
-    const duplicate = existingForStudent.docs.find(
-      (attemptDoc) => attemptDoc.id !== params.uid,
-    );
-    if (duplicate) {
-      throw new Error("This student ID already has an attempt for this test.");
+    // Asked of the server: students may not read other accounts' attempts when locked down.
+    const check = httpsCallable<
+      { testId: string; studentRecordId: string },
+      { exists: boolean }
+    >(functions, "hasOtherExamAttempt");
+    try {
+      const { data } = await check({
+        testId: params.testId,
+        studentRecordId: params.studentRecordId,
+      });
+      if (data.exists) {
+        throw new Error("This student ID already has an attempt for this test.");
+      }
+    } catch (e: any) {
+      // Preserve explicit duplicate-attempt errors.
+      if (
+        e instanceof Error &&
+        e.message.includes("already has an attempt for this test")
+      ) {
+        throw e;
+      }
+      // Fallback ONLY if the Cloud Function isn't deployed yet on this Firebase project,
+      // letting currently-deployed Firestore rules enforce read authorization cleanly.
+      const code = String(e?.code || "");
+      const msg = String(e?.message || "").toLowerCase();
+      const maybeNotDeployed =
+        code === "functions/not-found" ||
+        code === "functions/unimplemented" ||
+        code === "functions/internal" ||
+        msg.includes("not found") ||
+        msg.includes("cors") ||
+        msg.includes("failed to fetch");
+      if (!maybeNotDeployed) throw e;
+
+      try {
+        const snap = await getDocs(
+          query(
+            examAttemptsCol(params.testId),
+            where("studentRecordId", "==", params.studentRecordId),
+            limit(2),
+          ),
+        );
+        if (snap.docs.some((d) => d.id !== params.uid)) {
+          throw new Error(
+            "This student ID already has an attempt for this test.",
+          );
+        }
+      } catch (fallbackErr: any) {
+        if (fallbackErr?.code === "permission-denied") {
+          throw new Error(
+            "Exam verification service is not deployed yet. Please ask your administrator to deploy Firebase Cloud Functions.",
+          );
+        }
+        throw fallbackErr;
+      }
     }
   }
 
-  await setDoc(
-    examAttemptRef(params.testId, params.uid),
+  const attemptRef = examAttemptRef(params.testId, params.uid);
+  const write = setDoc(
+    attemptRef,
     {
       uid: params.uid,
       studentRecordId: params.studentRecordId || null,
@@ -427,9 +647,87 @@ export async function startAttempt(params: {
       markedForReview: [],
       startedAtServer: serverTimestamp(),
       lastSavedAtServer: serverTimestamp(),
+      ...(params.liveSessionId ? { liveSessionId: params.liveSessionId } : {}),
     } satisfies Omit<ExamAttempt, "id"> as any,
-    { merge: true },
+    // A restart replaces the old attempt, including its score.
+    { merge: !params.liveSessionId },
   );
+  try {
+    await write;
+  } catch (e) {
+    // The rules refuse to reset a running attempt, which happens if this ran
+    // twice. Resume that attempt instead of failing.
+    if ((e as { code?: string })?.code !== "permission-denied") throw e;
+    const existing = await getDoc(attemptRef);
+    if (existing.data()?.status !== "in_progress") throw e;
+  }
+}
+
+/**
+ * Submits the signed-in student's attempt. The server scores it, because
+ * students cannot read the answer keys.
+ */
+export async function submitExamAttemptOnServer(params: {
+  testId: string;
+  answers: Record<string, number | null>;
+  /** Lets the server confirm an admin force-submit from a live session. */
+  liveSessionId?: string;
+}): Promise<{ score: number; maxScore: number; submittedAt: string | null }> {
+  const call = httpsCallable<
+    typeof params,
+    { score: number; maxScore: number; submittedAt: string | null }
+  >(functions, "submitExamAttempt");
+  return (await call(params)).data;
+}
+
+export type AnswerKeyRelease = {
+  /** null while the answers are withheld. */
+  keys: ExamQuestionPrivate[] | null;
+  reason: "never" | "test_open" | "not_submitted" | "error" | null;
+};
+
+/** Correct answers for the signed-in student's own attempt, if released. */
+export async function getReleasedAnswerKeys(
+  testId: string,
+): Promise<AnswerKeyRelease> {
+  try {
+    const call = httpsCallable<
+      { testId: string },
+      {
+        released: boolean;
+        reason: AnswerKeyRelease["reason"];
+        keys: ExamQuestionPrivate[];
+      }
+    >(functions, "getExamAnswerKeys");
+    const { data } = await call({ testId });
+    return { keys: data.released ? data.keys : null, reason: data.reason };
+  } catch (e) {
+    // Fallback when getExamAnswerKeys isn't deployed yet: respect the test's
+    // release policy and defer enforcement to Firestore security rules.
+    try {
+      const test = await getExamTest(testId);
+      if (!test) return { keys: null, reason: "error" };
+      if (test.showAnswersAfter === "never") {
+        return { keys: null, reason: "never" };
+      }
+      if (test.showAnswersAfter !== "immediate") {
+        const closed =
+          Boolean(test.manuallyClosedAt) ||
+          (Boolean(test.endAt) && Date.now() >= Date.parse(test.endAt));
+        if (!closed) {
+          return { keys: null, reason: "test_open" };
+        }
+      }
+      const keys = await listPrivateQuestions(testId);
+      return {
+        keys: keys.filter((k) => typeof k.correctIndex === "number"),
+        reason: null,
+      };
+    } catch {
+      console.error("Could not load answer keys", e);
+      return { keys: null, reason: "error" };
+    }
+  }
 }
 
 export async function requestRejoinApproval(

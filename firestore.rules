@@ -32,7 +32,6 @@ service cloud.firestore {
           request.auth.token.email.lower() == "onlineclass.ka2026@gmail.com"
           || request.auth.token.email.lower() == "karthikeyananalysisstudycircle@gmail.com"
           || request.auth.token.email.lower() == "ramesh@gmail.com"
-          || request.auth.token.email.lower().matches(".*admin.*@.*")
         );
     }
 
@@ -42,6 +41,56 @@ service cloud.firestore {
 
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // ── Exam attempts ─────────────────────────────────────────────────────────
+    function examTestData(testId) {
+      return get(/databases/$(database)/documents/examTests/$(testId)).data;
+    }
+
+    // A new (or restarted) attempt: no result fields, start time set by the server.
+    function isFreshAttempt(testId, uid) {
+      return request.resource.data.status == "in_progress"
+        && request.resource.data.uid == uid
+        && request.resource.data.startedAtServer == request.time
+        && !request.resource.data.keys().hasAny([
+          "score", "maxScore", "correctCount", "wrongCount", "unansweredCount",
+          "partResults", "submittedAt", "submittedAtServer"
+        ])
+        && examTestData(testId).get("status", "published") != "draft";
+    }
+
+    // Answers are accepted until the timer ends plus 10 minutes for slow
+    // connections (matches LATE_ANSWER_GRACE_MS in functions/src/exams/attempts.ts).
+    function withinExamTime(testId) {
+      return !("startedAtServer" in resource.data)
+        || request.time < resource.data.startedAtServer
+          + duration.value(int(examTestData(testId).get("durationMinutes", 0)) + 10, "m");
+    }
+
+    // While an attempt runs, its owner may only change these fields.
+    function isAttemptProgress(testId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.status == "in_progress"
+        && request.resource.data.status == "in_progress"
+        && changed.hasOnly([
+          "answers", "markedForReview", "lastSavedAt", "lastSavedAtServer",
+          "rejoinRequestedAt", "rejoinRequestedAtServer",
+          "rejoinApprovalUsedAt", "rejoinApprovalUsedAtServer"
+        ])
+        && (!changed.hasAny(["answers"]) || withinExamTime(testId));
+    }
+
+    // An older attempt may be replaced only when a live session of this test
+    // started after it.
+    function isLiveRestart(testId, uid) {
+      let sessionId = request.resource.data.get("liveSessionId", "");
+      return sessionId != ""
+        && isFreshAttempt(testId, uid)
+        && get(/databases/$(database)/documents/liveTestSessions/$(sessionId)).data.testId == testId
+        && get(/databases/$(database)/documents/liveTestSessions/$(sessionId)).data.status == "active"
+        && resource.data.startedAtServer
+          < get(/databases/$(database)/documents/liveTestSessions/$(sessionId)).data.startedAtServer;
     }
 
     function selfStudentProfile() {
@@ -185,9 +234,8 @@ service cloud.firestore {
       }
 
       match /questionsPrivate/{qId} {
-        // Current client scoring reads keys; admins can always manage them.
-        allow read: if isSignedIn();
-        allow write: if isAdmin();
+        // Answer keys. Students get them only through the getExamAnswerKeys function.
+        allow read, write: if isAdmin();
       }
 
       match /guestProfiles/{uid} {
@@ -197,8 +245,11 @@ service cloud.firestore {
       }
 
       match /attempts/{uid} {
+        // Scores and "submitted" are written only by admins or Cloud Functions.
         allow read: if isAdmin() || isOwner(uid);
-        allow create, update: if isAdmin() || isOwner(uid);
+        allow create: if isAdmin() || (isOwner(uid) && isFreshAttempt(testId, uid));
+        allow update: if isAdmin()
+          || (isOwner(uid) && (isAttemptProgress(testId) || isLiveRestart(testId, uid)));
         allow delete: if isAdmin();
       }
     }
@@ -243,9 +294,17 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
 
       match /presence/{uid} {
+        // Only staff may set the force-submit flag; it lets a student submit early.
         allow read: if isSignedIn();
-        allow create, delete: if isOwner(uid);
-        allow update: if isOwner(uid) || isAdmin();
+        allow create: if isOwner(uid)
+          && request.resource.data.get("forceSubmittedByAdmin", false) == false;
+        allow delete: if isOwner(uid);
+        allow update: if isAdmin()
+          || (
+            isOwner(uid)
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(["forceSubmittedByAdmin"])
+          );
       }
     }
 

@@ -90,10 +90,18 @@ export async function listLiveClassesForAdmin(): Promise<LiveClass[]> {
 
 export function subscribeToLiveClassesForAdmin(
   onChange: (classes: LiveClass[]) => void,
+  onError?: (err: Error) => void,
 ): () => void {
-  return onSnapshot(query(collection(db, LIVE_CLASSES), orderBy("createdAt", "desc")), (snap) => {
-    onChange(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as LiveClass[]);
-  });
+  return onSnapshot(
+    query(collection(db, LIVE_CLASSES), orderBy("createdAt", "desc")),
+    (snap) => {
+      onChange(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as LiveClass[]);
+    },
+    (err) => {
+      console.error("Failed to subscribe to live classes:", err);
+      onError?.(err);
+    },
+  );
 }
 
 /** Legacy single-batch field + multi-batch array (dedupe) — mirrors listExamTestsForStudent. */

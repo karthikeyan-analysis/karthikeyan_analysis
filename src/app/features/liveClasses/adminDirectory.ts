@@ -40,19 +40,35 @@ export async function listAdmins(): Promise<AdminProfile[]> {
   );
 }
 
-export function subscribeToAdmins(onChange: (rows: AdminProfile[]) => void): () => void {
-  return onSnapshot(collection(db, "admins"), (snap) => {
-    onChange(
-      sortAdmins(
-        snap.docs.map((d) => mapAdminDoc(d.id, d.data() as any)).filter((a) => a.status !== "inactive"),
-      ),
-    );
-  });
+export function subscribeToAdmins(
+  onChange: (rows: AdminProfile[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  return onSnapshot(
+    collection(db, "admins"),
+    (snap) => {
+      onChange(
+        sortAdmins(
+          snap.docs.map((d) => mapAdminDoc(d.id, d.data() as any)).filter((a) => a.status !== "inactive"),
+        ),
+      );
+    },
+    (err) => {
+      console.error("Failed to subscribe to admins:", err);
+      onError?.(err);
+    },
+  );
 }
 
 /** Co-host accounts only (for the Co-Host Management page). */
-export function subscribeToCoHosts(onChange: (rows: AdminProfile[]) => void): () => void {
-  return subscribeToAdmins((rows) => onChange(rows.filter((r) => r.kind === "cohost")));
+export function subscribeToCoHosts(
+  onChange: (rows: AdminProfile[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  return subscribeToAdmins(
+    (rows) => onChange(rows.filter((r) => r.kind === "cohost")),
+    onError,
+  );
 }
 
 export async function createCoHostAccount(params: {

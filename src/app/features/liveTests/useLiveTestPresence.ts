@@ -118,6 +118,7 @@ export function useLiveTestPresence(params: {
   const camera = useMemo(() => getCamera(), []);
 
   useEffect(() => {
+    if (!sessionId) return;
     try {
       camera.enableSource();
       if (role === "admin" || role === "cohost") {
@@ -128,10 +129,14 @@ export function useLiveTestPresence(params: {
       console.warn("Camera auto-start error", err);
       setCameraStatus("permission_denied");
     }
-  }, [mic, camera, role]);
+    return () => {
+      mic.disableSource();
+      camera.disableSource();
+    };
+  }, [sessionId, mic, camera, role]);
 
   useEffect(() => {
-    if (!partyTracks) return;
+    if (!partyTracks || !sessionId) return;
     try {
       if (role === "student") {
         camera.startBroadcasting();
@@ -142,14 +147,7 @@ export function useLiveTestPresence(params: {
     } catch (err) {
       console.warn("Camera broadcasting start error", err);
     }
-  }, [partyTracks, mic, camera, role]);
-
-  useEffect(() => {
-    return () => {
-      mic.disableSource();
-      camera.disableSource();
-    };
-  }, [mic, camera]);
+  }, [partyTracks, sessionId, mic, camera, role]);
 
   const pcState$ = useMemo(
     () => (partyTracks ? peerConnectionState$(partyTracks) : NEVER),

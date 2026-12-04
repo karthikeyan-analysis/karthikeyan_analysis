@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button";
 import {
   getAttempt,
   getExamTest,
-  listPrivateQuestions,
+  getReleasedAnswerKeys,
   listPublicQuestions,
 } from "../../features/exams/examApi";
 import { useStudentPhoto } from "../../features/students/useStudentPhoto";
@@ -24,6 +24,7 @@ export default function ResponseSheetPage() {
   const [loading, setLoading] = useState(true);
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [answersPending, setAnswersPending] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
@@ -48,21 +49,12 @@ export default function ResponseSheetPage() {
           return;
         }
 
-        // For submitted attempts on the response sheet, fetch private answer keys to calculate
-        // correct vs wrong question breakdowns and review markings accurately.
+        // The server decides whether the correct answers are released yet.
         let keys: ExamQuestionPrivate[] | null = null;
-        if (
-          attempt.status === "submitted" &&
-          test.showAnswersAfter !== "never"
-        ) {
-          try {
-            keys = await listPrivateQuestions(testId);
-          } catch (e) {
-            console.error(
-              "Could not load question keys for response sheet:",
-              e,
-            );
-          }
+        if (attempt.status === "submitted") {
+          const release = await getReleasedAnswerKeys(testId);
+          keys = release.keys;
+          if (!cancelled) setAnswersPending(release.reason === "test_open");
         }
 
         if (cancelled) return;
@@ -135,6 +127,11 @@ export default function ResponseSheetPage() {
         <span className="flex-1 text-sm font-semibold truncate">
           Response Sheet
         </span>
+        {answersPending ? (
+          <span className="text-xs text-indigo-100">
+            Correct answers appear after the test closes
+          </span>
+        ) : null}
         {!loading && html && (
           <Button
             size="sm"

@@ -117,6 +117,11 @@ export interface ExamQuestionPublic {
   partId?: string;
   /** 1-based position within its part (display only; questionNo remains the global order). */
   partQuestionNo?: number;
+  /**
+   * `testId/questionId` of the question this one was first copied from. Set only
+   * on imported questions; used to block importing the same question twice.
+   */
+  originKey?: string;
 }
 
 export interface ExamQuestionPrivate {
@@ -164,6 +169,8 @@ export interface ExamAttempt {
   rejoinApprovedAt?: string;
   /** Student consumed the latest rejoin approval. */
   rejoinApprovalUsedAt?: string;
+  /** Live session that caused this attempt to replace an earlier one. */
+  liveSessionId?: string;
   score?: number;
   maxScore?: number;
   correctCount?: number;

@@ -273,9 +273,13 @@ export function buildResponseSheetHtml({
       <div class="part-header-title">${escapeHtml(label)}</div>
       <div class="part-header-stats">
         <span>Attempted: <strong>${attempted}</strong></span>
-        <span>Correct: <strong>${correct}</strong></span>
+        ${
+          hasKeys
+            ? `<span>Correct: <strong>${correct}</strong></span>
         <span>Wrong: <strong>${wrong}</strong></span>
-        <span>Marks: <strong>${marks}</strong></span>
+        <span>Marks: <strong>${marks}</strong></span>`
+            : ""
+        }
       </div>
     </div>`;
   }
@@ -496,7 +500,7 @@ export function buildResponseSheetHtml({
       <div class="score-cell"><div class="score-label">Unanswered</div><div class="score-value">${unansweredCount}</div></div>
     </section>
     ${
-      isMultiPart
+      isMultiPart && hasKeys
         ? `<div class="sectional-strip">
       <div class="sec-card">
         <div class="sec-title">${escapeHtml(sectionInfo.partA.fullTitle)}</div>

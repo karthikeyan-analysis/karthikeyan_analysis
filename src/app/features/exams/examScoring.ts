@@ -15,9 +15,9 @@ export interface ScoredAttempt {
 }
 
 /**
- * Single source of truth for scoring an attempt. Used by both the student's
- * self-scored submit (TakeExam.tsx) and the admin force-submit path
- * (examApi.forceSubmitAttemptForAdmin) so the two never disagree.
+ * Scores an attempt for the admin force-submit path
+ * (examApi.forceSubmitAttemptForAdmin). Student submits are scored by the copy
+ * in functions/src/exams/scoring.ts; keep the two in step.
  */
 export function computeAttemptScore(params: {
   questions: ExamQuestionPublic[];

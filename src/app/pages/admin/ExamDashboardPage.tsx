@@ -31,9 +31,10 @@ export default function ExamDashboardPage() {
   const testId = id || "";
   const { students } = useData();
   const [test, setTest] = useState<ExamTest | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [questions, setQuestions] = useState(0);
   const [attempts, setAttempts] = useState<ExamAttempt[]>([]);
-  const [loading, setLoading] = useState(true);
 
   // Live monitor state
   const [liveAttempts, setLiveAttempts] = useState<ExamAttempt[]>([]);
@@ -42,31 +43,33 @@ export default function ExamDashboardPage() {
 
   const patchTest = (updated: ExamTest) => setTest(updated);
 
-  useEffect(() => {
+  const loadDashboard = async () => {
     if (!testId) return;
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      try {
-        const [t, qs, a] = await Promise.all([
-          getExamTest(testId),
+    setLoading(true);
+    setLoadError("");
+    try {
+      const t = await getExamTest(testId);
+      setTest(t);
+      if (t) {
+        const [qsRes, aRes] = await Promise.allSettled([
           listPublicQuestions(testId),
           listAttemptsForAdmin(testId),
         ]);
-        if (cancelled) return;
-        setTest(t);
-        setQuestions(qs.length);
-        setAttempts(a);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        if (!cancelled) setLoading(false);
+        setQuestions(qsRes.status === "fulfilled" ? qsRes.value.length : t.totalQuestions || 0);
+        setAttempts(aRes.status === "fulfilled" ? aRes.value : []);
       }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
+    } catch (e: any) {
+      console.error(e);
+      setLoadError(e?.message || "Failed to load dashboard.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!testId) return;
+    void loadDashboard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testId]);
 
   // Subscribe to in-progress attempts and test's pausedUids in real time
@@ -98,6 +101,18 @@ export default function ExamDashboardPage() {
   const submitted = useMemo(() => attempts.filter((a) => a.status === "submitted").length, [attempts]);
 
   if (loading) return <div className="text-sm text-slate-500">Loading dashboard...</div>;
+  if (loadError) {
+    return (
+      <Card>
+        <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3 text-sm text-rose-700">
+          <span>{loadError}</span>
+          <Button size="sm" variant="outline" onClick={() => void loadDashboard()}>
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
   if (!test) return null;
 
   const showGuestLink = isPasscodeGuestTestConfigured(test);

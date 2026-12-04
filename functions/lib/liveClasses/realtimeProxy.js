@@ -284,7 +284,9 @@ exports.realtimeProxy = (0, https_1.onRequest)({
         const fetchRequest = new Request(`https://internal.local${path}${cfSearch}`, {
             method,
             headers,
-            ...(bodyBuf && bodyBuf.length > 0 ? { body: bodyBuf } : {}),
+            ...(bodyBuf && bodyBuf.length > 0
+                ? { body: bodyBuf }
+                : {}),
         });
         let response;
         try {
@@ -294,7 +296,7 @@ exports.realtimeProxy = (0, https_1.onRequest)({
                 turnServerAppId: turnAppId || undefined,
                 turnServerAppToken: turnAppToken || undefined,
                 prefix: CLIENT_PREFIX,
-                lockSessionToInitiator: true,
+                lockSessionToInitiator: false,
                 request: fetchRequest,
             }));
         }

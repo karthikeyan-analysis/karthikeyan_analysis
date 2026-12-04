@@ -278,13 +278,18 @@ export default function LiveClassManagement() {
   const [selectedExamId, setSelectedExamId] = useState<string>("");
 
   useEffect(() => {
-    const unsub = subscribeToLiveClassesForAdmin((rows) => {
-      setClasses(rows);
-      setLoading(false);
-      if (rows.length > 0 && !selectedAttendanceClassId) {
-        setSelectedAttendanceClassId(rows[0].id);
-      }
-    });
+    const unsub = subscribeToLiveClassesForAdmin(
+      (rows) => {
+        setClasses(rows);
+        setLoading(false);
+        if (rows.length > 0 && !selectedAttendanceClassId) {
+          setSelectedAttendanceClassId(rows[0].id);
+        }
+      },
+      () => {
+        setLoading(false);
+      },
+    );
     return unsub;
   }, []);
 

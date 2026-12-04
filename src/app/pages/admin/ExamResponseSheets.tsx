@@ -43,38 +43,40 @@ export default function ExamResponseSheets() {
   const testId = id || "";
   const { students, batches } = useData();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [test, setTest] = useState<ExamTest | null>(null);
   const [attempts, setAttempts] = useState<ExamAttempt[]>([]);
   const [questions, setQuestions] = useState<ExamQuestionPublic[]>([]);
   const [keys, setKeys] = useState<ExamQuestionPrivate[] | null>(null);
 
+  const loadSheets = async () => {
+    if (!testId) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const t = await getExamTest(testId);
+      setTest(t);
+      if (!t) return;
+      const [attRes, qsRes, privRes] = await Promise.allSettled([
+        listAttemptsForAdmin(testId),
+        listPublicQuestions(testId),
+        listPrivateQuestions(testId),
+      ]);
+      setAttempts(attRes.status === "fulfilled" ? attRes.value : []);
+      setQuestions(qsRes.status === "fulfilled" ? qsRes.value : []);
+      setKeys(privRes.status === "fulfilled" ? privRes.value : null);
+    } catch (e: any) {
+      console.error(e);
+      setLoadError(e?.message || "Failed to load response sheets.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!testId) return;
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      try {
-        const [t, a, qs, k] = await Promise.all([
-          getExamTest(testId),
-          listAttemptsForAdmin(testId),
-          listPublicQuestions(testId),
-          listPrivateQuestions(testId).catch(() => null),
-        ]);
-        if (cancelled) return;
-        setTest(t);
-        setAttempts(a);
-        setQuestions(qs);
-        setKeys(k);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
+    void loadSheets();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testId]);
 
   const submittedAttempts = useMemo(() => {
@@ -119,6 +121,19 @@ export default function ExamResponseSheets() {
       <div className="text-sm text-slate-500 flex items-center gap-2">
         <Loader2 className="w-4 h-4 animate-spin" /> Loading response sheets...
       </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Card>
+        <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3 text-sm text-rose-700">
+          <span>{loadError}</span>
+          <Button size="sm" variant="outline" onClick={() => void loadSheets()}>
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 

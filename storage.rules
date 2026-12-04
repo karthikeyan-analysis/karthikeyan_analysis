@@ -17,8 +17,18 @@ service firebase.storage {
         && firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.role == "admin";
     }
 
+    function isKnownAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && (
+          request.auth.token.email.lower() == "onlineclass.ka2026@gmail.com"
+          || request.auth.token.email.lower() == "karthikeyananalysisstudycircle@gmail.com"
+          || request.auth.token.email.lower() == "ramesh@gmail.com"
+        );
+    }
+
     function isAdmin() {
-      return hasUserAdminRole() || hasAdminProfile();
+      return hasUserAdminRole() || hasAdminProfile() || isKnownAdminEmail();
     }
 
     match /publicCBTPhotos/{fileName} {

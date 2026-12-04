@@ -46,6 +46,7 @@ export default function TestSchedule() {
 
   const [examTests, setExamTests] = useState<ExamTest[]>([]);
   const [examLoading, setExamLoading] = useState(false);
+  const [examError, setExamError] = useState("");
   const [attemptByExamId, setAttemptByExamId] = useState<
     Record<string, ExamAttempt | null>
   >({});
@@ -61,16 +62,22 @@ export default function TestSchedule() {
     return unsub;
   }, []);
 
+  const [examReloadKey, setExamReloadKey] = useState(0);
+
   useEffect(() => {
     if (user?.isGuestExamParticipant && user.guestExamTestId) {
       let cancelled = false;
       const loadGuest = async () => {
         setExamLoading(true);
+        setExamError("");
         try {
           const t = await getExamTest(user.guestExamTestId!);
           if (!cancelled) setExamTests(t ? [t] : []);
-        } catch (e) {
+        } catch (e: any) {
           console.error(e);
+          if (!cancelled) {
+            setExamError(e?.message || "Could not load your test. Please try again.");
+          }
         } finally {
           if (!cancelled) setExamLoading(false);
         }
@@ -91,6 +98,7 @@ export default function TestSchedule() {
     let cancelled = false;
     const load = async () => {
       setExamLoading(true);
+      setExamError("");
       try {
         const t = await listExamTestsForStudent({
           batchId: user?.batchId,
@@ -98,8 +106,13 @@ export default function TestSchedule() {
           studentRecordId: user?.studentRecordId,
         });
         if (!cancelled) setExamTests(t);
-      } catch (e) {
+      } catch (e: any) {
         console.error(e);
+        if (!cancelled) {
+          setExamError(
+            e?.message || "Could not load your scheduled exams. Please check your connection.",
+          );
+        }
       } finally {
         if (!cancelled) setExamLoading(false);
       }
@@ -114,6 +127,7 @@ export default function TestSchedule() {
     user?.guestExamTestId,
     user?.isGuestExamParticipant,
     user?.studentRecordId,
+    examReloadKey,
   ]);
 
   useEffect(() => {
@@ -541,14 +555,36 @@ export default function TestSchedule() {
             </div>
           </div>
 
-          <TestTableSection
-            title="Scheduled Exams"
-            tests={studentExams.todayActive}
-            icon={Zap}
-            isExam
-          />
+          {examLoading ? (
+            <Card>
+              <CardContent className="pt-8 pb-8 text-center text-sm text-slate-500">
+                Loading scheduled exams...
+              </CardContent>
+            </Card>
+          ) : examError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Could not load exams</AlertTitle>
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-3 mt-1">
+                <span>{examError}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setExamReloadKey((k) => k + 1)}
+                >
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <TestTableSection
+              title="Scheduled Exams"
+              tests={studentExams.todayActive}
+              icon={Zap}
+              isExam
+            />
+          )}
 
-          {studentExams.todayActive.length === 0 && !examLoading && (
+          {studentExams.todayActive.length === 0 && !examLoading && !examError && (
             <Card>
               <CardContent className="pt-8 text-center pb-8">
                 <Zap className="w-12 h-12 mx-auto text-slate-300 mb-3" />

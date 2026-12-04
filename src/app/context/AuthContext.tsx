@@ -253,11 +253,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Only heal for real admins. A brand-new student/guest uid also has no users
       // doc for a moment (the login flow writes it right after sign-in), and
       // provisioning here used to stamp role "admin" onto those student accounts.
+      const hasPoisonedAdminStudentFields = Boolean(
+        userData &&
+          (userData.studentRecordId ||
+            userData.studentId ||
+            userData.batchId ||
+            (Array.isArray(userData.batchIds) && userData.batchIds.length > 0)),
+      );
+
       if (
         role === "admin" &&
         (!userData ||
           userData.role !== "admin" ||
-          (adminDocData?.name && userData.name !== adminDocData.name))
+          (adminDocData?.name && userData.name !== adminDocData.name) ||
+          hasPoisonedAdminStudentFields)
       ) {
         console.warn(
           "[AUTH] Auto-provisioning/healing admin doc for UID:",
@@ -268,8 +277,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           adminName,
         );
 
+        const cleanedUserData = { ...(userData || {}) };
+        delete cleanedUserData.studentRecordId;
+        delete cleanedUserData.studentId;
+        delete cleanedUserData.batchId;
+        delete cleanedUserData.batchIds;
+        if (hasPoisonedAdminStudentFields) {
+          delete cleanedUserData.photoURL;
+        }
+
         userData = {
-          ...userData,
+          ...cleanedUserData,
           role: "admin",
           name: adminName,
           email: firebaseUser.email || "",
@@ -283,6 +301,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             name: adminName,
             email: firebaseUser.email || "",
             adminKind,
+            studentRecordId: deleteField(),
+            studentId: deleteField(),
+            batchId: deleteField(),
+            batchIds: deleteField(),
+            ...(hasPoisonedAdminStudentFields ? { photoURL: deleteField() } : {}),
             updatedAt: new Date().toISOString(),
           },
           { merge: true },
@@ -301,25 +324,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           (typeof userData.name === "string" && userData.name.trim()) ||
           firebaseUser.displayName ||
           "";
+        // Admin accounts never inherit student profile photos or student record links.
         let photoURL: string | undefined =
-          typeof userData.photoURL === "string" && userData.photoURL.trim()
+          role === "student" &&
+          typeof userData.photoURL === "string" &&
+          userData.photoURL.trim()
             ? userData.photoURL.trim()
             : undefined;
         let studentRecordId =
-          typeof userData.studentRecordId === "string"
+          role === "student" && typeof userData.studentRecordId === "string"
             ? userData.studentRecordId
             : undefined;
         let studentId =
-          typeof userData.studentId === "string"
+          role === "student" && typeof userData.studentId === "string"
             ? userData.studentId
             : undefined;
         let batchId =
-          typeof userData.batchId === "string" ? userData.batchId : undefined;
-        let batchIds: string[] = Array.isArray(userData.batchIds)
-          ? (userData.batchIds as unknown[])
-              .map((id) => String(id || "").trim())
-              .filter(Boolean)
-          : [];
+          role === "student" && typeof userData.batchId === "string"
+            ? userData.batchId
+            : undefined;
+        let batchIds: string[] =
+          role === "student" && Array.isArray(userData.batchIds)
+            ? (userData.batchIds as unknown[])
+                .map((id) => String(id || "").trim())
+                .filter(Boolean)
+            : [];
 
         if (role === "student") {
           const email = (
@@ -331,6 +360,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
           type StudentDoc = {
             name?: string;
+            email?: string;
             photoURL?: string;
             studentId?: string;
             batchId?: string;
@@ -343,7 +373,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (studentRecordId) {
             const stSnap = await getDoc(doc(db, "students", studentRecordId));
             if (stSnap.exists()) {
-              studentData = stSnap.data() as StudentDoc;
+              const candidate = stSnap.data() as StudentDoc;
+              const candidateEmail = (candidate.email || "").trim().toLowerCase();
+              // For non-anonymous email sign-ins, never bind a record belonging to another email.
+              if (
+                !firebaseUser.isAnonymous &&
+                email &&
+                candidateEmail &&
+                candidateEmail !== email
+              ) {
+                studentRecordId = undefined;
+              } else {
+                studentData = candidate;
+              }
             } else {
               studentRecordId = undefined;
             }
@@ -363,12 +405,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
           if (studentData && studentRecordId) {
             if (studentData.name?.trim()) name = studentData.name.trim();
-            if (
+            const docPhoto =
               typeof studentData.photoURL === "string" &&
               studentData.photoURL.trim()
-            ) {
-              photoURL = studentData.photoURL.trim();
-            }
+                ? studentData.photoURL.trim()
+                : undefined;
+            // Treat the student record photo as truth (only falling back to Google avatar if cleared).
+            photoURL = docPhoto ?? firebaseUser.photoURL ?? undefined;
             if (studentData.studentId) studentId = studentData.studentId;
 
             batchIds = normalizeStudentBatchIds(studentData);
@@ -385,9 +428,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 studentId: studentId ?? null,
                 batchId: batchId ?? null,
                 batchIds,
-                ...(studentData.photoURL
-                  ? { photoURL: studentData.photoURL }
-                  : {}),
+                photoURL: photoURL ?? deleteField(),
                 updatedAt: new Date().toISOString(),
               },
               { merge: true },
@@ -432,41 +473,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           name = userData.name.trim();
         }
 
-        if (!photoURL && firebaseUser.photoURL) {
+        if (role === "student" && !photoURL && firebaseUser.photoURL) {
           photoURL = firebaseUser.photoURL;
         }
 
-        let adminKind: "full" | "cohost" | undefined;
-        if (role === "admin") {
-          const fromUser =
-            userData.adminKind === "cohost" || userData.kind === "cohost"
-              ? "cohost"
-              : undefined;
-          if (fromUser) {
-            adminKind = "cohost";
-          } else {
-            try {
-              const adminSnap = await getDoc(
-                doc(db, "admins", firebaseUser.uid),
-              );
-              const adm = adminSnap.data() as
-                | { kind?: string; adminKind?: string }
-                | undefined;
-              if (adm?.kind === "cohost" || adm?.adminKind === "cohost")
-                adminKind = "cohost";
-              else adminKind = "full";
-            } catch {
-              adminKind = "full";
-            }
-          }
-        }
+        const resolvedAdminKind: "full" | "cohost" | undefined =
+          role === "admin" ? adminKind : undefined;
 
         return {
           id: firebaseUser.uid,
           email: firebaseUser.email || userData.email || "",
           name,
           role,
-          adminKind,
+          adminKind: resolvedAdminKind,
           studentId,
           batchId,
           batchIds: batchIds.length ? batchIds : undefined,
@@ -769,7 +788,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         studentRecordId,
         isGuestExamParticipant: false,
         guestExamTestId: null,
-        ...(photoURL ? { photoURL } : {}),
+        photoURL: photoURL ?? deleteField(),
         updatedAt: new Date().toISOString(),
       },
       { merge: true },
@@ -1238,7 +1257,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           studentRecordId,
           isGuestExamParticipant: false,
           guestExamTestId: null,
-          ...(photoURL ? { photoURL } : {}),
+          photoURL: photoURL ?? deleteField(),
           updatedAt: new Date().toISOString(),
         },
         { merge: true },

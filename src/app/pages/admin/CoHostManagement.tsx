@@ -66,10 +66,15 @@ export default function CoHostManagement() {
   const [shared, setShared] = useState<SharedCredentials | null>(null);
 
   useEffect(() => {
-    const unsub = subscribeToCoHosts((list) => {
-      setRows(list);
-      setLoading(false);
-    });
+    const unsub = subscribeToCoHosts(
+      (list) => {
+        setRows(list);
+        setLoading(false);
+      },
+      () => {
+        setLoading(false);
+      },
+    );
     return unsub;
   }, []);
 

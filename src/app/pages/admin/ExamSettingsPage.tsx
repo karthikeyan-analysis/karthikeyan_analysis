@@ -80,16 +80,52 @@ export default function ExamSettingsPage() {
   const [test, setTest] = useState<ExamTest | null>(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saved" | "error">(
     "idle",
   );
   const [form, setForm] = useState<FormState | null>(null);
+
+  const loadSettings = async () => {
+    if (!testId) return;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const t = await getExamTest(testId);
+      if (!t) return;
+      const settings = getEffectiveExamSettings(t);
+      setTest(t);
+      setForm({
+        title: t.title || "",
+        subject: t.subject || "",
+        batchMode: inferExamBatchMode(getExamBatchIds(t)),
+        batchIds: getExamBatchIds(t),
+        startAt: toDatetimeLocal(t.startAt),
+        endAt: toDatetimeLocal(t.endAt),
+        durationMinutes: String(t.durationMinutes || 60),
+        defaultMarksPerQuestion: normalizeQuestionMarks(
+          t.defaultMarksPerQuestion,
+          DEFAULT_MARKS_PER_QUESTION,
+        ) as QuestionMarkOption,
+        negativeMarkPerWrong: String(t.negativeMarkPerWrong || 0),
+        passcode: "",
+        isPublicTest: t.isPublicTest !== false,
+        settings,
+      });
+    } catch (e: any) {
+      console.error(e);
+      setLoadError(e?.message || "Could not load test settings.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!testId) return;
     let cancelled = false;
     const load = async () => {
       setLoading(true);
+      setLoadError("");
       try {
         const t = await getExamTest(testId);
         if (!t || cancelled) return;
@@ -112,8 +148,11 @@ export default function ExamSettingsPage() {
           isPublicTest: t.isPublicTest !== false,
           settings,
         });
-      } catch (e) {
+      } catch (e: any) {
         console.error(e);
+        if (!cancelled) {
+          setLoadError(e?.message || "Could not load test settings.");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -237,10 +276,27 @@ export default function ExamSettingsPage() {
     }
   };
 
-  if (loading || !form || !test)
+  if (loading)
     return (
       <div className="text-sm text-slate-500 py-8 text-center">
         Loading settings…
+      </div>
+    );
+  if (loadError)
+    return (
+      <Card>
+        <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3 text-sm text-rose-700">
+          <span>{loadError}</span>
+          <Button size="sm" variant="outline" onClick={() => void loadSettings()}>
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  if (!form || !test)
+    return (
+      <div className="text-sm text-slate-500 py-8 text-center">
+        Test not found.
       </div>
     );
 
