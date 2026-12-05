@@ -21,7 +21,7 @@ const DECLARATIONS = [
   "I am willing to Practice the Free mock Test of Karthikeyan Analysis Study Circle.",
   "I am aware that I should take this CBT Test in Laptop / Desktop only.",
   "I am aware that this CBT Test will be conducted in Live mode only.",
-  "All the questions in this test will be in English only.",
+  "All the questions in this test will be in both English and Tamil.",
   "I will follow the instructions correctly and attend the test.",
   "I will attend the test discussion without fail.",
   "I will use this free test properly & will improve my potential.",

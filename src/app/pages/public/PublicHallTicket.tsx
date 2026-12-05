@@ -3,12 +3,16 @@ import { useNavigate } from "react-router";
 import { usePublicAuth } from "../../context/PublicAuthContext";
 import { Button } from "../../components/ui/button";
 import { Download, ArrowLeft, Send, Loader2 } from "lucide-react";
+import bannerImage from "../../../banner.jpeg";
 
 const SCHEDULE = [
-  { sno: 1, subject: "Maths Full Test", questions: 100, marks: 100, time: "10:00 AM – 12:00 PM", discussion: "12:30 PM – 01:30 PM" },
-  { sno: 2, subject: "Statistics Full Test", questions: 100, marks: 100, time: "10:00 AM – 12:00 PM", discussion: "12:30 PM – 01:30 PM" },
-  { sno: 3, subject: "Economics Full Test", questions: 100, marks: 100, time: "10:00 AM – 12:00 PM", discussion: "12:30 PM – 01:30 PM" },
-  { sno: 4, subject: "Full Mock Test", questions: 100, marks: 100, time: "10:00 AM – 12:00 PM", discussion: "12:30 PM – 01:30 PM" },
+  {
+    date: "13.12.2026",
+    subject: "PAPER – II : MOCK TEST (CODE: 504) MATHS, STATISTICS & ECONOMICS",
+    questions: 200,
+    time: "2.30-5.30 PM",
+    discussion: "6.00 PM",
+  },
 ];
 
 export default function PublicHallTicket() {
@@ -107,17 +111,20 @@ export default function PublicHallTicket() {
       {/* Printable area */}
       <div ref={printRef} className="hall-ticket-print max-w-3xl mx-auto bg-white shadow-xl border border-slate-300 print:shadow-none print:border-none print:max-w-full">
         {/* Header */}
-        <div className="text-center border-b-4 border-double border-slate-800 py-4 px-6">
-          <p className="text-xs font-bold text-slate-600 uppercase tracking-widest">
-            Karthikeyan Analysis Study Circle (KASC)
-          </p>
-          <h1 className="text-2xl font-extrabold text-slate-900 mt-0.5">
-            HALL TICKET
-          </h1>
-          <p className="text-sm font-semibold text-indigo-700 mt-0.5">
-            CBT Mock Test Programme – 2026
-          </p>
-          <p className="text-xs text-slate-500 mt-0.5">Syllabus Code: SOLP</p>
+        <div className="border-b-4 border-double border-slate-800 bg-white">
+          <img
+            src={bannerImage}
+            alt="Karthikeyan Analysis Study Circle"
+            className="block w-full h-auto px-3 pt-3"
+          />
+          <div className="text-center border-t border-slate-200 mt-3 py-3 px-6">
+            <h1 className="text-2xl font-extrabold text-slate-900">
+              HALL TICKET
+            </h1>
+            <p className="text-sm font-semibold text-indigo-700 mt-0.5">
+              CBT Mock Test Programme – 2026
+            </p>
+          </div>
         </div>
 
         {/* Student info */}
@@ -184,30 +191,48 @@ export default function PublicHallTicket() {
 
         {/* Mock test schedule */}
         <div className="p-5">
-          <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide mb-3">
+          <h2 className="text-sm font-bold text-slate-900 mb-3">
             Mock Test Schedule
           </h2>
           <div className="overflow-x-auto">
             <table className="w-full text-sm border-collapse">
               <thead>
-                <tr className="bg-slate-800 text-white">
-                  <th className="border border-slate-600 px-3 py-2 text-left font-semibold">S.No</th>
-                  <th className="border border-slate-600 px-3 py-2 text-left font-semibold">Subject</th>
-                  <th className="border border-slate-600 px-3 py-2 text-center font-semibold">Questions</th>
-                  <th className="border border-slate-600 px-3 py-2 text-center font-semibold">Marks</th>
-                  <th className="border border-slate-600 px-3 py-2 text-left font-semibold">Test Timing</th>
-                  <th className="border border-slate-600 px-3 py-2 text-left font-semibold">Discussion</th>
+                <tr className="bg-[#a6a6a6] text-white">
+                  <th className="border border-[#bfbfbf] px-3 py-1.5 text-left font-bold">
+                    Date
+                  </th>
+                  <th className="border border-[#bfbfbf] px-3 py-1.5 text-left font-bold">
+                    Subject
+                  </th>
+                  <th className="border border-[#bfbfbf] px-3 py-1.5 text-left font-bold">
+                    Total Qus.
+                  </th>
+                  <th className="border border-[#bfbfbf] px-3 py-1.5 text-left font-bold">
+                    Test Timing
+                  </th>
+                  <th className="border border-[#bfbfbf] px-3 py-1.5 text-left font-bold">
+                    Discussion Time
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {SCHEDULE.map((row, i) => (
-                  <tr key={row.sno} className={i % 2 === 0 ? "bg-white" : "bg-slate-50"}>
-                    <td className="border border-slate-300 px-3 py-2 text-center">{row.sno}</td>
-                    <td className="border border-slate-300 px-3 py-2 font-medium">{row.subject}</td>
-                    <td className="border border-slate-300 px-3 py-2 text-center">{row.questions}</td>
-                    <td className="border border-slate-300 px-3 py-2 text-center">{row.marks}</td>
-                    <td className="border border-slate-300 px-3 py-2">{row.time}</td>
-                    <td className="border border-slate-300 px-3 py-2">{row.discussion}</td>
+                {SCHEDULE.map((row) => (
+                  <tr key={row.date} className="bg-[#ededed] text-slate-900 align-top">
+                    <td className="border border-[#bfbfbf] px-3 py-1.5 font-bold whitespace-nowrap">
+                      {row.date}
+                    </td>
+                    <td className="border border-[#bfbfbf] px-3 py-1.5 w-2/5">
+                      {row.subject}
+                    </td>
+                    <td className="border border-[#bfbfbf] px-3 py-1.5">
+                      {row.questions}
+                    </td>
+                    <td className="border border-[#bfbfbf] px-3 py-1.5 whitespace-nowrap">
+                      {row.time}
+                    </td>
+                    <td className="border border-[#bfbfbf] px-3 py-1.5">
+                      {row.discussion}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -221,17 +246,12 @@ export default function PublicHallTicket() {
           <ol className="list-decimal list-inside text-xs text-slate-600 space-y-1">
             <li>Take this CBT test on <strong>Laptop / Desktop</strong> only.</li>
             <li>Tests are conducted in Live mode only — no retakes allowed.</li>
-            <li>All questions will be in <strong>English</strong>.</li>
+            <li>All questions will be in <strong>English and Tamil</strong>.</li>
             <li>Attend the <strong>discussion session</strong> after each exam.</li>
             <li>Test links will be shared on the <strong>Telegram channel</strong> only. Join now.</li>
             <li>Logging in on a new device invalidates your previous session.</li>
             <li>This Hall Ticket must be kept safe until the programme ends.</li>
           </ol>
-        </div>
-
-        {/* Telegram notice */}
-        <div className="bg-sky-700 text-white text-center text-sm font-semibold py-3 px-5">
-          Join Telegram for test links and updates — Telegram: @karthikeyananalysis
         </div>
 
         {/* Signature row */}

@@ -248,7 +248,7 @@ export default function PublicDashboard() {
                 <ul className="list-disc list-inside space-y-1 text-slate-500">
                   <li>Take this CBT test on Laptop / Desktop only</li>
                   <li>Tests are conducted in Live mode only</li>
-                  <li>All questions will be in English</li>
+                  <li>All questions will be in English and Tamil</li>
                   <li>Attend the test discussion session after each exam</li>
                   <li>Your login is single-device only — sharing credentials is not allowed</li>
                 </ul>
