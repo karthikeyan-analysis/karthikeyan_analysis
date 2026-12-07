@@ -58,3 +58,6 @@ coverage/
 .secrets/
 *firebase-adminsdk*.json
 karthikeyan-analysis-firebase-adminsdk.json
+
+# Local data backups (contain student personal data)
+backups/

@@ -168,28 +168,35 @@ export default function PublicRegistrationsPage() {
     ];
     const escapeCell = (v: string) =>
       `"${String(v ?? "").replace(/"/g, '""')}"`;
+    // Excel turns dates into "#####" and long numbers into 1.46E+09 unless the
+    // cell is forced to text, so DOB and phone are written as ="value".
+    const textCell = (v: string) =>
+      v ? `="${String(v).replace(/"/g, '""')}"` : '""';
+    // Stored as yyyy-mm-dd; show dd-mm-yyyy like the registration form.
+    const formatDob = (v: string) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(v ?? "") ? v.split("-").reverse().join("-") : v;
     const csvRows = filtered.map((r) =>
       [
-        r.username,
-        r.name,
-        r.fatherName,
-        r.dob,
-        r.phone,
-        r.nativeDistrict,
-        r.gender,
-        r.educationalQualification,
-        r.subjects.join("; "),
-        r.isKarthikeyanStudent ? "Yes" : "No",
-        r.karthikeyanYear || "",
-        r.passcode,
-        r.registeredAt,
-      ]
-        .map(escapeCell)
-        .join(","),
+        escapeCell(r.username),
+        escapeCell(r.name),
+        escapeCell(r.fatherName),
+        textCell(formatDob(r.dob)),
+        textCell(r.phone),
+        escapeCell(r.nativeDistrict),
+        escapeCell(r.gender),
+        escapeCell(r.educationalQualification),
+        escapeCell(r.subjects.join("; ")),
+        escapeCell(r.isKarthikeyanStudent ? "Yes" : "No"),
+        escapeCell(r.karthikeyanYear || ""),
+        escapeCell(r.passcode),
+        escapeCell(r.registeredAt),
+      ].join(","),
     );
-    const blob = new Blob([[headers.join(","), ...csvRows].join("\n")], {
-      type: "text/csv",
-    });
+    // BOM so Excel reads Tamil / non-English names correctly.
+    const blob = new Blob(
+      ["﻿" + [headers.join(","), ...csvRows].join("\r\n")],
+      { type: "text/csv;charset=utf-8" },
+    );
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
