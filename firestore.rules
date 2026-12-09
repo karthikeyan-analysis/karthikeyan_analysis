@@ -166,6 +166,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // PG Paper-II (564) registrations: students create a form and open their
+    // own ticket by id; only admins can list or delete.
+    match /publicCBTStudentsPG564/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if true;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
     match /publicCBTMeta/{id} {
       allow read, write: if true;
     }

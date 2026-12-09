@@ -7,6 +7,12 @@ import {
   usePublicAuth,
 } from "../../context/PublicAuthContext";
 import { getPortalLoginSettings } from "../../features/portal/portalLoginSettings";
+import {
+  PG564_TEST_NAME,
+  PG564_TICKET_PATH,
+  registerPG564Student,
+} from "../../features/pgMock564/pgMock564";
+import { PG564ScheduleTable } from "../../features/pgMock564/PG564Components";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
@@ -27,7 +33,12 @@ const DECLARATIONS = [
   "I will use this free test properly & will improve my potential.",
 ];
 
-export default function PublicRegistration() {
+export default function PublicRegistration({
+  variant = "default",
+}: {
+  variant?: "default" | "pg564";
+}) {
+  const isPG564 = variant === "pg564";
   const navigate = useNavigate();
   const { login } = usePublicAuth();
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -56,11 +67,16 @@ export default function PublicRegistration() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    // The PG Paper-II (564) form is independent of the main CBT on/off switch.
+    if (isPG564) {
+      setCheckingSettings(false);
+      return;
+    }
     getPortalLoginSettings().then((s) => {
       setRegistrationEnabled(s.allowPublicCbtRegistration !== false);
       setCheckingSettings(false);
     });
-  }, []);
+  }, [isPG564]);
 
   const availableSubjects = [
     ...(form.educationalQualifications.includes("UG") ? UG_SUBJECTS : []),
@@ -154,7 +170,7 @@ export default function PublicRegistration() {
           ? "Both"
           : form.educationalQualifications[0]!;
 
-      const result = await registerPublicStudent({
+      const studentData = {
         name: form.name.trim(),
         fatherName: form.fatherName.trim(),
         dob: form.dob,
@@ -169,7 +185,15 @@ export default function PublicRegistration() {
             ? form.karthikeyanYear
             : undefined,
         photoUrl: photoUrl || undefined,
-      });
+      };
+
+      if (isPG564) {
+        const { id } = await registerPG564Student(studentData);
+        navigate(`${PG564_TICKET_PATH}/${id}`, { replace: true });
+        return;
+      }
+
+      const result = await registerPublicStudent(studentData);
 
       const loginResult = await login(result.username, result.passcode);
       if (!loginResult.success) {
@@ -235,8 +259,22 @@ export default function PublicRegistration() {
           <h1 className="text-2xl md:text-3xl font-bold text-slate-900">
             Free Online CBT Test – 2026
           </h1>
+          {isPG564 && (
+            <p className="text-slate-700 font-semibold mt-1">
+              {PG564_TEST_NAME}
+            </p>
+          )}
           <p className="text-slate-500 mt-1">Registration Form</p>
         </div>
+
+        {isPG564 && (
+          <div className="bg-white rounded-2xl shadow-lg p-4 md:p-6 mb-6">
+            <h2 className="text-sm font-bold text-slate-900 mb-3">
+              Time Table
+            </h2>
+            <PG564ScheduleTable />
+          </div>
+        )}
 
         <form
           onSubmit={handleSubmit}
@@ -499,16 +537,18 @@ export default function PublicRegistration() {
             {submitting ? "Registering…" : "Register & Get Hall Ticket"}
           </Button>
 
-          <p className="text-center text-sm text-slate-500">
-            Already registered?{" "}
-            <button
-              type="button"
-              onClick={() => navigate("/public/login")}
-              className="text-indigo-600 font-semibold hover:underline"
-            >
-              Login here
-            </button>
-          </p>
+          {!isPG564 && (
+            <p className="text-center text-sm text-slate-500">
+              Already registered?{" "}
+              <button
+                type="button"
+                onClick={() => navigate("/public/login")}
+                className="text-indigo-600 font-semibold hover:underline"
+              >
+                Login here
+              </button>
+            </p>
+          )}
         </form>
       </div>
     </div>

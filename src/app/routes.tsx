@@ -37,6 +37,7 @@ import EnrollmentFormPage from "./pages/student/EnrollmentFormPage";
 import EnrollmentSuccessPage from "./pages/student/EnrollmentSuccessPage";
 import PublicRegistration from "./pages/public/PublicRegistration";
 import PublicLogin from "./pages/public/PublicLogin";
+import PublicHallTicketPG564 from "./pages/public/PublicHallTicketPG564";
 import PublicDashboard from "./pages/public/PublicDashboard";
 import PublicHallTicket from "./pages/public/PublicHallTicket";
 import AdmissionFormPage from "./pages/public/AdmissionFormPage";
@@ -197,6 +198,8 @@ export const router = createBrowserRouter([
   },
   // ── Public CBT Portal ──────────────────────────────────────────────────────
   { path: "/public/register", element: <PublicRegistration /> },
+  { path: "/public/register-pg564", element: <PublicRegistration variant="pg564" /> },
+  { path: "/public/pg564-hall-ticket/:id", element: <PublicHallTicketPG564 /> },
   { path: "/public/login", element: <PublicLogin /> },
   {
     path: "/public/dashboard",

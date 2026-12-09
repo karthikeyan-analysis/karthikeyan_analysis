@@ -32,6 +32,8 @@ import {
   Loader2,
 } from "lucide-react";
 import bannerImage from "../../../banner.jpeg";
+import PG564RegistrationsSection from "./PG564RegistrationsSection";
+import { PG564_REGISTER_PATH } from "../../features/pgMock564/pgMock564";
 
 type Row = PublicStudent & { id: string };
 
@@ -58,11 +60,21 @@ export default function PublicRegistrationsPage() {
   const printRef = useRef<HTMLDivElement>(null);
 
   const registrationLink = `${window.location.origin}/public/register`;
+  const registrationLink2 = `${window.location.origin}${PG564_REGISTER_PATH}`;
+  const [link2Copied, setLink2Copied] = useState(false);
+  const [tab, setTab] = useState<"link1" | "link2">("link1");
 
   const copyLink = () => {
     navigator.clipboard.writeText(registrationLink).then(() => {
       setLinkCopied(true);
       setTimeout(() => setLinkCopied(false), 2500);
+    });
+  };
+
+  const copyLink2 = () => {
+    navigator.clipboard.writeText(registrationLink2).then(() => {
+      setLink2Copied(true);
+      setTimeout(() => setLink2Copied(false), 2500);
     });
   };
 
@@ -271,6 +283,75 @@ export default function PublicRegistrationsPage() {
         </div>
       </div>
 
+      {/* Second Registration Link Share Box */}
+      <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-4">
+        <div className="flex items-center gap-2 mb-2">
+          <Link className="w-4 h-4 text-indigo-600" />
+          <p className="text-sm font-semibold text-indigo-800">
+            Student Registration Link
+          </p>
+        </div>
+        <p className="text-xs text-indigo-600 mb-3">
+          Share this link with students to let them self-register for the CBT
+          Mock Test Portal.
+        </p>
+        <div className="flex items-center gap-2">
+          <div className="flex-1 bg-white border border-indigo-200 rounded-lg px-3 py-2 text-sm font-mono text-slate-700 overflow-x-auto whitespace-nowrap">
+            {registrationLink2}
+          </div>
+          <Button
+            onClick={copyLink2}
+            className={
+              link2Copied
+                ? "bg-green-600 hover:bg-green-700 shrink-0"
+                : "bg-indigo-600 hover:bg-indigo-700 shrink-0"
+            }
+          >
+            {link2Copied ? (
+              <>
+                <Check className="w-4 h-4 mr-1.5" /> Copied!
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4 mr-1.5" /> Copy Link
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+
+      {/* Which link's forms to show */}
+      <div className="flex gap-2 border-b border-slate-200">
+        {(
+          [
+            ["link1", "Link 1 Forms", rows.length],
+            ["link2", "Link 2 Forms (PG Paper-II 564)", null],
+          ] as const
+        ).map(([key, label, count]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition ${
+              tab === key
+                ? "border-indigo-600 text-indigo-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            {label}
+            {count !== null && (
+              <span className="ml-2 text-xs bg-slate-100 text-slate-600 rounded-full px-2 py-0.5">
+                {count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {tab === "link2" && <PG564RegistrationsSection />}
+
+      {tab === "link1" && (
+        <>
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <StatCard label="Total" value={rows.length} color="indigo" />
@@ -442,6 +523,9 @@ export default function PublicRegistrationsPage() {
           )}
         </CardContent>
       </Card>
+
+        </>
+      )}
 
       {/* Hall Ticket Preview & Download Modal */}
       {selectedStudent && (
