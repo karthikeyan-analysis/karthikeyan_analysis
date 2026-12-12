@@ -31,6 +31,7 @@ import {
 } from "../../features/exams/examAvailability";
 import { useNavigate, useSearchParams } from "react-router";
 import StudentAvatar from "../../components/StudentAvatar";
+import { TestFeedbackPrompt } from "../../components/exams/TestFeedbackPrompt";
 import { useStudentPhoto } from "../../features/students/useStudentPhoto";
 import { subscribeAllActiveLiveTestSessions } from "../../features/liveTests/liveTestApi";
 import type { LiveTestSession } from "../../features/liveTests/liveTestTypes";
@@ -470,6 +471,24 @@ export default function TestSchedule() {
 
   return (
     <div className="space-y-6">
+      {/* Catches students who left before answering on the result page. */}
+      <TestFeedbackPrompt
+        tests={examTests.flatMap((t) => {
+          const a = attemptByExamId[t.id];
+          return a?.status === "submitted"
+            ? [
+                {
+                  testId: t.id,
+                  testTitle: t.title,
+                  startedAt: a.startedAt,
+                  submittedAt: a.submittedAt,
+                  participantName: a.participantName,
+                  participantEmail: a.participantEmail,
+                },
+              ]
+            : [];
+        })}
+      />
       <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
         <StudentAvatar
           name={user.name || "Student"}

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import type { ReactElement } from "react";
 import { createBrowserRouter, Navigate, useLocation } from "react-router";
 import { useAuth } from "./context/AuthContext";
@@ -6,23 +6,6 @@ import { usePublicAuth } from "./context/PublicAuthContext";
 import DashboardLayout from "./components/layout/DashboardLayout";
 import Login from "./pages/Login";
 import AdminSignup from "./pages/AdminSignup";
-import AdminDashboard from "./pages/admin/Dashboard";
-import BatchManagement from "./pages/admin/BatchManagement";
-import StudentManagement from "./pages/admin/StudentManagement";
-import MediaManager from "./pages/admin/MediaManager";
-import ExamManagement from "./pages/admin/ExamManagement";
-import LiveExamMonitor from "./pages/admin/LiveExamMonitor";
-import AllTestsAnalytics from "./pages/admin/AllTestsAnalytics";
-import StudentTestReports from "./pages/admin/StudentTestReports";
-import ExamStudioLayout from "./pages/admin/ExamStudioLayout";
-import ExamResults from "./pages/admin/ExamResults";
-import ExamResponseSheets from "./pages/admin/ExamResponseSheets";
-import TestAttendanceAnalytics from "./pages/admin/TestAttendanceAnalytics";
-import ExamCreatePage from "./pages/admin/ExamCreatePage";
-import ExamDashboardPage from "./pages/admin/ExamDashboardPage";
-import ExamSettingsPage from "./pages/admin/ExamSettingsPage";
-import ExamQuestionsPage from "./pages/admin/ExamQuestionsPage";
-import ExamPublishPage from "./pages/admin/ExamPublishPage";
 import StudentDashboard from "./pages/student/Dashboard";
 import MediaLibrary from "./pages/student/MediaLibrary";
 import TestSchedule from "./pages/student/TestSchedule";
@@ -32,7 +15,6 @@ import ResponseSheetPage from "./pages/student/ResponseSheetPage";
 import GuestExamJoin from "./pages/student/GuestExamJoin";
 import VideoPlayer from "./pages/student/VideoPlayer";
 import PdfViewer from "./pages/student/PdfViewer";
-import EnrollmentManagement from "./pages/admin/EnrollmentManagement";
 import EnrollmentFormPage from "./pages/student/EnrollmentFormPage";
 import EnrollmentSuccessPage from "./pages/student/EnrollmentSuccessPage";
 import PublicRegistration from "./pages/public/PublicRegistration";
@@ -42,17 +24,17 @@ import PublicDashboard from "./pages/public/PublicDashboard";
 import PublicHallTicket from "./pages/public/PublicHallTicket";
 import AdmissionFormPage from "./pages/public/AdmissionFormPage";
 import AdmissionSuccessPage from "./pages/public/AdmissionSuccessPage";
-import PublicRegistrationsPage from "./pages/admin/PublicRegistrationsPage";
-import PortalSettingsPage from "./pages/admin/PortalSettingsPage";
 import SelectBatchPage from "./pages/student/SelectBatchPage";
-import LiveClassManagement from "./pages/admin/LiveClassManagement";
-import LiveClassRoom from "./pages/admin/LiveClassRoom";
-import LiveClassAttendance from "./pages/admin/LiveClassAttendance";
-import CoHostManagement from "./pages/admin/CoHostManagement";
 import LiveClasses from "./pages/student/LiveClasses";
 import LiveClassJoin from "./pages/student/LiveClassJoin";
 import LiveClassRecording from "./pages/student/LiveClassRecording";
-import ConductLiveTest from "./pages/admin/ConductLiveTest";
+
+const LiveClassRoom = lazy(() => import("./pages/admin/LiveClassRoom"));
+
+/** Route whose page code is downloaded only when it is visited. */
+function page(load: () => Promise<{ default: React.ComponentType }>) {
+  return { lazy: async () => ({ Component: (await load()).default }) };
+}
 
 function studentNeedsBatchPicker(
   user: {
@@ -230,41 +212,43 @@ export const router = createBrowserRouter([
   },
   {
     path: "/admin",
+    HydrateFallback: () => null,
     element: (
       <AdminOnlyRoute>
         <DashboardLayout />
       </AdminOnlyRoute>
     ),
     children: [
-      { index: true, element: <AdminDashboard /> },
-      { path: "batches", element: <BatchManagement /> },
-      { path: "students", element: <StudentManagement /> },
-      { path: "enrollments", element: <EnrollmentManagement /> },
-      { path: "media", element: <MediaManager /> },
-      { path: "tests", element: <ExamManagement /> },
-      { path: "tests/live-monitor", element: <LiveExamMonitor /> },
-      { path: "tests/analytics", element: <AllTestsAnalytics /> },
-      { path: "tests/attendance", element: <TestAttendanceAnalytics /> },
-      { path: "reports/student-tests", element: <StudentTestReports /> },
-      { path: "public-registrations", element: <PublicRegistrationsPage /> },
-      { path: "portal-settings", element: <PortalSettingsPage /> },
-      { path: "co-hosts", element: <CoHostManagement /> },
-      { path: "live-classes", element: <LiveClassManagement /> },
-      { path: "live-tests", element: <ConductLiveTest /> },
-      { path: "live-classes/:id/attendance", element: <LiveClassAttendance /> },
+      { index: true, ...page(() => import("./pages/admin/Dashboard")) },
+      { path: "batches", ...page(() => import("./pages/admin/BatchManagement")) },
+      { path: "students", ...page(() => import("./pages/admin/StudentManagement")) },
+      { path: "enrollments", ...page(() => import("./pages/admin/EnrollmentManagement")) },
+      { path: "media", ...page(() => import("./pages/admin/MediaManager")) },
+      { path: "tests", ...page(() => import("./pages/admin/ExamManagement")) },
+      { path: "tests/live-monitor", ...page(() => import("./pages/admin/LiveExamMonitor")) },
+      { path: "tests/analytics", ...page(() => import("./pages/admin/AllTestsAnalytics")) },
+      { path: "tests/attendance", ...page(() => import("./pages/admin/TestAttendanceAnalytics")) },
+      { path: "reports/student-tests", ...page(() => import("./pages/admin/StudentTestReports")) },
+      { path: "public-registrations", ...page(() => import("./pages/admin/PublicRegistrationsPage")) },
+      { path: "test-feedback", ...page(() => import("./pages/admin/TestFeedbackPage")) },
+      { path: "portal-settings", ...page(() => import("./pages/admin/PortalSettingsPage")) },
+      { path: "co-hosts", ...page(() => import("./pages/admin/CoHostManagement")) },
+      { path: "live-classes", ...page(() => import("./pages/admin/LiveClassManagement")) },
+      { path: "live-tests", ...page(() => import("./pages/admin/ConductLiveTest")) },
+      { path: "live-classes/:id/attendance", ...page(() => import("./pages/admin/LiveClassAttendance")) },
       { path: "live-classes/:id/recording", element: <LiveClassRecording /> },
-      { path: "tests/new", element: <ExamCreatePage /> },
+      { path: "tests/new", ...page(() => import("./pages/admin/ExamCreatePage")) },
       {
         path: "tests/:id",
-        element: <ExamStudioLayout />,
+        ...page(() => import("./pages/admin/ExamStudioLayout")),
         children: [
           { index: true, element: <Navigate to="dashboard" replace /> },
-          { path: "dashboard", element: <ExamDashboardPage /> },
-          { path: "settings", element: <ExamSettingsPage /> },
-          { path: "questions", element: <ExamQuestionsPage /> },
-          { path: "publish", element: <ExamPublishPage /> },
-          { path: "results", element: <ExamResults /> },
-          { path: "response-sheets", element: <ExamResponseSheets /> },
+          { path: "dashboard", ...page(() => import("./pages/admin/ExamDashboardPage")) },
+          { path: "settings", ...page(() => import("./pages/admin/ExamSettingsPage")) },
+          { path: "questions", ...page(() => import("./pages/admin/ExamQuestionsPage")) },
+          { path: "publish", ...page(() => import("./pages/admin/ExamPublishPage")) },
+          { path: "results", ...page(() => import("./pages/admin/ExamResults")) },
+          { path: "response-sheets", ...page(() => import("./pages/admin/ExamResponseSheets")) },
         ],
       },
     ],
@@ -274,7 +258,9 @@ export const router = createBrowserRouter([
     path: "/admin/live-classes/:id/room",
     element: (
       <AdminOnlyRoute>
-        <LiveClassRoom />
+        <Suspense fallback={null}>
+          <LiveClassRoom />
+        </Suspense>
       </AdminOnlyRoute>
     ),
   },

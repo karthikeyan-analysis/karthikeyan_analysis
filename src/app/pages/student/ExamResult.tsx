@@ -26,6 +26,7 @@ import type {
   ExamQuestionPublic,
   ExamTest,
 } from "../../features/exams/types";
+import { TestFeedbackPrompt } from "../../components/exams/TestFeedbackPrompt";
 import { resolveThreeSections } from "../../features/exams/sectionResultUtils";
 import { CheckCircle2, Download, Loader2, XCircle } from "lucide-react";
 
@@ -264,6 +265,18 @@ export default function ExamResult() {
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-8">
+      <TestFeedbackPrompt
+        tests={[
+          {
+            testId,
+            testTitle: test.title,
+            startedAt: attempt.startedAt,
+            submittedAt: attempt.submittedAt,
+            participantName: attempt.participantName,
+            participantEmail: attempt.participantEmail,
+          },
+        ]}
+      />
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 sm:px-4 sm:py-4 flex justify-center">
           <img

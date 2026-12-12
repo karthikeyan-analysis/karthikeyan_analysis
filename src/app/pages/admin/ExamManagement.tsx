@@ -41,6 +41,7 @@ import {
 import { CopyGuestLinkButton } from "../../components/exams/CopyGuestLinkButton";
 import { ExamCloseToggleButton } from "../../components/exams/ExamCloseToggleButton";
 import { ExamLateAccessButton } from "../../components/exams/ExamLateAccessButton";
+import { OptimizeImagesButton } from "../../components/exams/OptimizeImagesButton";
 import { formatExamBatchLabel, getExamBatchIds, normalizeExamBatchFields } from "../../features/exams/examBatchUtils";
 import { deleteExamTest, listExamTestsForAdmin, updateExamTest } from "../../features/exams/examApi";
 import {
@@ -381,6 +382,7 @@ export default function ExamManagement() {
             <BarChart3 className="w-4 h-4 mr-2" />
             All tests analytics
           </Button>
+          <OptimizeImagesButton />
         </div>
         {/* View toggle */}
         <div className="flex items-center gap-1 border border-slate-200 rounded-lg p-0.5 bg-slate-50">

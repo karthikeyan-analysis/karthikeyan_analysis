@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
 import { cn } from "../ui/utils";
 
 type ExamQuestionImageFrameProps = {
@@ -13,7 +15,12 @@ type ExamQuestionImageFrameProps = {
  * Frame for pasted question screenshots.
  * Use `display="full"` in the live exam so students can scroll the complete figure.
  */
-export function ExamQuestionImageFrame({
+export function ExamQuestionImageFrame(props: ExamQuestionImageFrameProps) {
+  // Keyed by src so the previous question's figure is never shown.
+  return <Frame key={props.src} {...props} />;
+}
+
+function Frame({
   src,
   alt,
   questionNo,
@@ -21,6 +28,10 @@ export function ExamQuestionImageFrame({
   display = "viewport",
 }: ExamQuestionImageFrameProps) {
   const isFull = display === "full";
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">(
+    "loading",
+  );
+  const [attempt, setAttempt] = useState(0);
 
   return (
     <div
@@ -42,23 +53,58 @@ export function ExamQuestionImageFrame({
       </div>
       <div
         className={cn(
-          "flex items-center justify-center bg-slate-50",
+          "relative flex items-center justify-center bg-slate-50",
           isFull
             ? "p-2 sm:p-3"
             : "p-2 sm:p-3 h-[min(32vh,200px)] sm:h-[min(34vh,260px)] md:h-[min(36vh,300px)] lg:h-[min(38vh,320px)]",
         )}
       >
+        {status === "loading" && (
+          <div
+            className={cn(
+              "flex items-center justify-center gap-2 text-sm text-slate-500",
+              isFull && "w-full h-56",
+            )}
+            role="status"
+          >
+            <Loader2 className="h-5 w-5 animate-spin" />
+            Loading figure…
+          </div>
+        )}
+        {status === "error" && (
+          <div className="flex flex-col items-center justify-center gap-2 py-8 text-sm text-red-600">
+            Could not load the figure.
+            <button
+              type="button"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700"
+              onClick={() => {
+                setStatus("loading");
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        )}
         <img
+          key={attempt}
           src={src}
+          onLoad={() => setStatus("loaded")}
+          onError={() => setStatus("error")}
+          ref={(img) => {
+            // Already cached: skip the loader entirely.
+            if (img?.complete && img.naturalWidth) setStatus("loaded");
+          }}
           alt={alt}
           className={cn(
             "select-none object-contain object-center",
+            status !== "loaded" && "absolute w-0 h-0 opacity-0",
             isFull
               ? "w-full h-auto max-w-full"
               : "max-h-full max-w-full h-auto w-auto",
           )}
-          loading={isFull ? "eager" : "lazy"}
-          decoding={isFull ? "sync" : "async"}
+          loading="eager"
+          decoding="async"
           draggable={false}
         />
       </div>

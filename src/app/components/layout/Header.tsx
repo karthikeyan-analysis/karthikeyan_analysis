@@ -34,6 +34,7 @@ function resolvePageTitle(pathname: string, isCohost?: boolean): { panel: string
     if (pathname.startsWith("/admin/enrollments")) return { panel, title: "Enrollments" };
     if (pathname.startsWith("/admin/media")) return { panel, title: "Media Manager" };
     if (pathname.startsWith("/admin/public-registrations")) return { panel, title: "Public Registrations" };
+    if (pathname.startsWith("/admin/test-feedback")) return { panel, title: "Test Feedback" };
     if (pathname.startsWith("/admin/portal-settings")) return { panel, title: "Portal Settings" };
     if (pathname === "/admin") return { panel, title: "Dashboard" };
     return { panel, title: isCohost ? "Co-Host" : "Admin" };

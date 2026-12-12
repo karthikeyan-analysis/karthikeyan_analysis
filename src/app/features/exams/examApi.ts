@@ -19,6 +19,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
+import { compressImage } from "./imageCompression";
 import { httpsCallable } from "firebase/functions";
 import { db, functions } from "../../../config/firebase";
 import { storage } from "../../../config/firebase";
@@ -523,12 +524,13 @@ export async function uploadQuestionImage(params: {
   questionId: string;
   file: File;
 }): Promise<string> {
-  const safeName = params.file.name.replace(/[^\w.\-]+/g, "_");
+  const file = await compressImage(params.file);
+  const safeName = file.name.replace(/[^\w.\-]+/g, "_");
   const path = `examTests/${params.testId}/questions/${params.questionId}/${Date.now()}_${safeName}`;
   const r = ref(storage, path);
-  await uploadBytes(r, params.file, {
-    contentType: params.file.type || "image/png",
-    cacheControl: "public,max-age=31536000",
+  await uploadBytes(r, file, {
+    contentType: file.type || "image/png",
+    cacheControl: "public,max-age=31536000,immutable",
   });
   return await getDownloadURL(r);
 }

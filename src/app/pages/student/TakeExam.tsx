@@ -70,6 +70,10 @@ import { formatPartLabel } from "../../features/exams/examScoring";
 import { sha256Base64 } from "../../features/exams/password";
 import { ExamQuestionImageFrame } from "../../components/exams/ExamQuestionImageFrame";
 import {
+  preloadAllImages,
+  preloadNow,
+} from "../../features/exams/imagePreloader";
+import {
   canStartNewExamAttempt,
   getExamWindowStatus,
 } from "../../features/exams/examAvailability";
@@ -168,9 +172,6 @@ export default function TakeExam({
   const [pwChecking, setPwChecking] = useState(false);
 
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [pendingQuestionIndex, setPendingQuestionIndex] = useState<number | null>(null);
-  const questionNavigationId = useRef(0);
-  const readyQuestionImages = useRef(new Set<string>());
   const [answers, setAnswers] = useState<Record<string, number | null>>({});
   const [markedForReview, setMarkedForReview] = useState<string[]>([]);
   const [visited, setVisited] = useState<Record<string, true>>({});
@@ -584,8 +585,7 @@ export default function TakeExam({
             "ring-2 ring-indigo-400 ring-offset-2",
           st === "not_visited" && "hover:bg-slate-50",
         )}
-        onClick={() => void goToQuestion(idx)}
-        disabled={pendingQuestionIndex !== null}
+        onClick={() => goToQuestion(idx)}
       >
         {st === "answered_marked" ? (
           <span
@@ -668,6 +668,7 @@ export default function TakeExam({
         if (Array.isArray(qs) && qs.length > 0) {
           prefetchedQsRef.current = qs;
           prefetchedForTestId.current = testId;
+          preloadAllImages(qs.map((q) => q.imageUrl));
           return;
         }
       }
@@ -681,6 +682,7 @@ export default function TakeExam({
         if (cancelled || !qs.length) return;
         prefetchedQsRef.current = qs;
         prefetchedForTestId.current = testId;
+        preloadAllImages(qs.map((q) => q.imageUrl));
         try {
           sessionStorage.setItem(`exam_qs:${testId}`, JSON.stringify(qs));
         } catch {}
@@ -889,6 +891,19 @@ export default function TakeExam({
     questionsReloadKey,
   ]);
 
+  // Keep images downloading in the order this student will see them.
+  useEffect(() => {
+    preloadAllImages(questions.map((q) => q.imageUrl));
+  }, [questions]);
+
+  useEffect(() => {
+    preloadNow(
+      [currentIndex, currentIndex + 1, currentIndex + 2, currentIndex - 1].map(
+        (i) => questions[i]?.imageUrl,
+      ),
+    );
+  }, [currentIndex, questions]);
+
   // Mark current question as visited whenever you navigate.
   useEffect(() => {
     const qid = questions[currentIndex]?.id;
@@ -1018,41 +1033,13 @@ export default function TakeExam({
     });
   };
 
-  const goToQuestion = async (index: number) => {
-    const nextIndex = clamp(index, 0, questions.length - 1);
-    const nextQuestion = questions[nextIndex];
-    if (!nextQuestion || nextIndex === currentIndex || pendingQuestionIndex !== null) return;
-
-    const imageUrl = nextQuestion.imageUrl;
-    if (imageUrl && !readyQuestionImages.current.has(imageUrl)) {
-      const navigationId = ++questionNavigationId.current;
-      setPendingQuestionIndex(nextIndex);
-      try {
-        const image = new Image();
-        image.src = imageUrl;
-        await new Promise<void>((resolve, reject) => {
-          if (image.complete) {
-            image.naturalWidth ? resolve() : reject(new Error("Question image failed to load"));
-          } else {
-            image.onload = () => resolve();
-            image.onerror = () => reject(new Error("Question image failed to load"));
-          }
-        });
-        if (image.decode) await image.decode();
-        readyQuestionImages.current.add(imageUrl);
-      } catch {
-        if (navigationId === questionNavigationId.current) {
-          toast.error("Could not load the next question image. Please try again.");
-        }
-        return;
-      } finally {
-        if (navigationId === questionNavigationId.current) setPendingQuestionIndex(null);
-      }
-    }
-    setCurrentIndex(nextIndex);
+  // Switch at once; the image frame shows its own loader if a figure is still
+  // on the way (it is normally preloaded already).
+  const goToQuestion = (index: number) => {
+    setCurrentIndex(clamp(index, 0, questions.length - 1));
   };
-  const goNext = () => void goToQuestion(currentIndex + 1);
-  const goPrev = () => void goToQuestion(currentIndex - 1);
+  const goNext = () => goToQuestion(currentIndex + 1);
+  const goPrev = () => goToQuestion(currentIndex - 1);
 
   const handleManualSave = async () => {
     if (!uid || !testId) return;
@@ -1762,14 +1749,6 @@ export default function TakeExam({
       <div className="flex-1 min-h-0 px-3 pb-3 md:px-5 md:pb-4 pt-3">
         <div className="h-full grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-3 md:gap-4 min-h-0">
           <Card className="relative min-h-0 flex flex-col overflow-hidden shadow-md border-slate-200/90">
-            {pendingQuestionIndex !== null && (
-              <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/95" role="status" aria-live="polite">
-                <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  Loading question {pendingQuestionIndex + 1}...
-                </div>
-              </div>
-            )}
             {submitting && (
               <div
                 className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/95 backdrop-blur-sm p-4 text-center"
@@ -1994,7 +1973,7 @@ export default function TakeExam({
                         void handleManualSave();
                         goNext();
                       }}
-                      disabled={!isAttemptActive || submitting || pendingQuestionIndex !== null}
+                      disabled={!isAttemptActive || submitting}
                     >
                       {saving ? (
                         <Loader2 className="w-4 h-4 animate-spin mr-2" />
@@ -2010,7 +1989,7 @@ export default function TakeExam({
                       onClick={() => {
                         void handleManualSave();
                       }}
-                      disabled={!isAttemptActive || submitting || pendingQuestionIndex !== null}
+                      disabled={!isAttemptActive || submitting}
                     >
                       {saving ? (
                         <Loader2 className="w-4 h-4 animate-spin mr-2" />

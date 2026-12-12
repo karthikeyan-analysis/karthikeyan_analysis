@@ -176,6 +176,29 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Settings only admins may change (e.g. the test feedback switch).
+    match /appSettings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Feedback after a test. One per attempt: {testId}_{uid}_{startedMs}.
+    match /testFeedback/{feedbackId} {
+      allow get: if isAdmin()
+        || (isSignedIn() && (resource == null || resource.data.studentUid == request.auth.uid));
+      allow list, delete: if isAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.studentUid == request.auth.uid
+        && feedbackId.matches(request.resource.data.testId + '_' + request.auth.uid + '_[0-9]+')
+        && exists(/databases/$(database)/documents/examTests/$(request.resource.data.testId)/attempts/$(request.auth.uid))
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() <= 1000;
+      allow update: if false;
+    }
+
     match /publicCBTMeta/{id} {
       allow read, write: if true;
     }
