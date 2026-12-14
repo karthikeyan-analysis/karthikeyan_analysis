@@ -16,9 +16,12 @@ import {
 import { examWindowStatusLabel } from "../../features/exams/examAvailability";
 import {
   allowsPasscodeGuestAccess,
+  getEffectiveExamSettings,
   guestJoinUrl,
   isPasscodeGuestTestConfigured,
 } from "../../features/exams/settings";
+import PhoneMonitorCell from "../../components/exams/PhoneMonitorCell";
+import { useMonitorOverview } from "../../features/monitoring/useMonitorOverview";
 import { resolveAttemptParticipant } from "../../features/exams/adminTestReportUtils";
 import { ExamCloseToggleButton } from "../../components/exams/ExamCloseToggleButton";
 import { useData } from "../../context/DataContext";
@@ -99,6 +102,11 @@ export default function ExamDashboardPage() {
   };
 
   const submitted = useMemo(() => attempts.filter((a) => a.status === "submitted").length, [attempts]);
+
+  const monitoringOn = test
+    ? getEffectiveExamSettings(test).mobileMonitoring !== "off"
+    : false;
+  const monitorByUid = useMonitorOverview(testId, monitoringOn);
 
   if (loading) return <div className="text-sm text-slate-500">Loading dashboard...</div>;
   if (loadError) {
@@ -183,6 +191,7 @@ export default function ExamDashboardPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      {monitoringOn && <PhoneMonitorCell entry={monitorByUid[attempt.uid]} />}
                       {paused && <Badge className="bg-amber-100 text-amber-800 border-amber-200">Paused</Badge>}
                       <Button
                         size="sm"

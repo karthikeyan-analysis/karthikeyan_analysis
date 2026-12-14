@@ -59,6 +59,7 @@ import {
   Radio,
   Save,
   ShieldAlert,
+  Smartphone,
   Timer,
   Video,
   Volume2,
@@ -66,6 +67,11 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
+import MobileMonitorPanel from "../../components/exams/MobileMonitorPanel";
+import { endMonitorSession } from "../../features/monitoring/monitorApi";
+import { useMonitorLink } from "../../features/monitoring/useMonitorLink";
+import { getEffectiveExamSettings } from "../../features/exams/settings";
+import { isPhoneOrTablet } from "../../features/exams/deviceUtils";
 import { formatPartLabel } from "../../features/exams/examScoring";
 import { sha256Base64 } from "../../features/exams/password";
 import { ExamQuestionImageFrame } from "../../components/exams/ExamQuestionImageFrame";
@@ -992,6 +998,35 @@ export default function TakeExam({
     return unsub;
   }, [uid, testId, isAttemptActive]);
 
+  // Phone-camera monitoring (KA Learning app). Enrolled students only: guests
+  // have no app login, so the requirement never applies to them.
+  const monitoringMode =
+    test && !isGuestParticipant
+      ? getEffectiveExamSettings(test).mobileMonitoring
+      : "off";
+  const monitoringRequired = monitoringMode === "required";
+  // "Laptop CBT Access Only": phones and tablets cannot open the test.
+  const laptopBlocked = Boolean(
+    test && getEffectiveExamSettings(test).laptopOnly && isPhoneOrTablet(),
+  );
+  const monitor = useMonitorLink({
+    testId,
+    uid,
+    studentName: user?.name || "Student",
+    batchId: user?.batchId,
+    enabled: monitoringMode !== "off" && Boolean(uid && testId),
+  });
+  // While required monitoring is not "alive", the running test is paused and
+  // locked. Answers stay saved (autosave + local copy); it resumes by itself.
+  const monitorPaused =
+    monitoringRequired && isAttemptActive && monitor.link !== "alive";
+
+  // The test is over: tell the phone so it can close its camera and the app.
+  useEffect(() => {
+    if (monitoringMode === "off" || !isAttemptSubmitted || !uid || !testId) return;
+    void endMonitorSession(testId, uid);
+  }, [monitoringMode, isAttemptSubmitted, uid, testId]);
+
   const handleSelect = (optionIndex: number) => {
     if (!currentQuestion) return;
     if (!isAttemptActive) return;
@@ -1445,6 +1480,29 @@ export default function TakeExam({
     );
   }
 
+  if (laptopBlocked && !isAttemptSubmitted) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center p-4">
+        <Card className="w-full max-w-md">
+          <CardContent className="p-6 space-y-3 text-center">
+            <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
+            <div className="text-lg font-semibold text-slate-900">
+              Open this test on a laptop or desktop
+            </div>
+            <p className="text-sm text-slate-600">
+              This test can only be attended on a laptop / desktop computer. Open
+              this page there, and use the KA Learning app on your phone for
+              camera monitoring if your test requires it.
+            </p>
+            <Button variant="outline" onClick={handleExit}>
+              Back to tests
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   if (!instructionsOk && !isAttemptSubmitted) {
     const tamilFriendlyFont =
       'font-["Noto_Sans_Tamil","Nirmala_UI","Latha","Hind_Madurai","Inter",system-ui,sans-serif]';
@@ -1558,6 +1616,15 @@ export default function TakeExam({
                 </div>
               </div>
 
+              {monitoringMode !== "off" && (
+                <MobileMonitorPanel
+                  link={monitor.link}
+                  session={monitor.session}
+                  required={monitoringRequired}
+                  error={monitor.error}
+                />
+              )}
+
               <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <label className="flex items-start gap-3 text-sm text-slate-700 select-none">
@@ -1575,13 +1642,18 @@ export default function TakeExam({
 
                   <Button
                     className="bg-indigo-600 hover:bg-indigo-700"
-                    disabled={!instructionsChecked}
+                    disabled={
+                      !instructionsChecked ||
+                      (monitoringRequired && monitor.link !== "alive")
+                    }
                     onClick={() => {
                       localStorage.setItem(instructionsSessionKey, "1");
                       setInstructionsOk(true);
                     }}
                   >
-                    Continue to test
+                    {monitoringRequired && monitor.link !== "alive"
+                      ? "Connect your phone to continue"
+                      : "Continue to test"}
                   </Button>
                 </div>
                 <div className="mt-3 text-xs text-slate-500">
@@ -1592,6 +1664,40 @@ export default function TakeExam({
             </div>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (monitorPaused && !isPaused) {
+    const connecting = monitor.link === "connecting" || monitor.link === "loading";
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center p-4">
+        <Card className="w-full max-w-md">
+          <CardContent className="p-6 space-y-4 text-center">
+            <Smartphone className="w-10 h-10 text-amber-500 mx-auto" />
+            <div>
+              <div className="text-lg font-semibold text-slate-900">
+                {connecting ? "Verifying phone camera…" : "Test paused — phone disconnected"}
+              </div>
+              <p className="text-sm text-slate-600 mt-2">
+                {connecting
+                  ? "Checking that your phone camera is live."
+                  : "Your phone camera stopped reporting. Open the KA Learning app, keep it open with the camera ON, and scan the code below if asked. The test resumes automatically once your phone is verified."}
+              </p>
+            </div>
+            {!connecting && (
+              <MobileMonitorPanel
+                link={monitor.link}
+                session={monitor.session}
+                required
+                error={monitor.error}
+              />
+            )}
+            <p className="text-xs text-slate-500">
+              Your answers are saved. The test timer keeps running. Do not close this tab.
+            </p>
+          </CardContent>
+        </Card>
       </div>
     );
   }

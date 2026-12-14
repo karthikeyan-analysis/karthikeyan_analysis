@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
@@ -22,9 +22,12 @@ import {
 } from "../../features/exams/examApi";
 import {
   DEFAULT_MARKS_PER_QUESTION,
+  isQuestionMarkOption,
   normalizeQuestionMarks,
   type QuestionMarkOption,
 } from "../../features/exams/examMarks";
+import ExamWizardStepper from "../../components/exams/ExamWizardStepper";
+import TestStructurePanel from "../../components/exams/TestStructurePanel";
 import { formatPartLabel, recomputePartTotals } from "../../features/exams/examScoring";
 import type { ExamQuestionPublic, ExamTest } from "../../features/exams/types";
 import {
@@ -34,7 +37,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { Import, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Import, Plus, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
+import AiQuestionAssistant from "../../components/exams/AiQuestionAssistant";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/ui/sheet";
+import type { AiSuggestedQuestion } from "../../features/exams/aiAssistantApi";
 import { ImportQuestionsDialog } from "../../components/exams/ImportQuestionsDialog";
 
 type EditorQuestion = {
@@ -93,6 +99,56 @@ function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }
 
+const AI_OPEN_KEY = "ai-assistant-open";
+const AI_WIDTH_KEY = "ai-assistant-width";
+const AI_MIN_WIDTH = 340;
+const AI_MAX_WIDTH = 640;
+/** Wide enough to show the assistant beside the question editor. */
+const DESKTOP_QUERY = "(min-width: 1280px)";
+
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
+/** Sizes a sticky side panel to the visible part of the viewport as the page scrolls. */
+function useViewportFitHeight(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | undefined>();
+  useEffect(() => {
+    if (!enabled) return;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const el = ref.current;
+      if (!el) return;
+      // 72px = app header (64px) + a small gap; the panel never slides under it.
+      const top = Math.max(el.getBoundingClientRect().top, 72);
+      setHeight(Math.max(420, Math.floor(window.innerHeight - top - 12)));
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    measure();
+    // Capture: the app scrolls inside <main>, not the window.
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [enabled]);
+  return { ref, height };
+}
+
 /** Editable fields only; used to detect unsaved changes. */
 function editorSnapshot(q: EditorQuestion) {
   return JSON.stringify([
@@ -120,6 +176,16 @@ export default function ExamQuestionsPage() {
   const [savingDefaultMarks, setSavingDefaultMarks] = useState(false);
   const [savedSnapshots, setSavedSnapshots] = useState<Record<string, string>>({});
   const [importOpen, setImportOpen] = useState(false);
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const [aiOpen, setAiOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem(AI_OPEN_KEY);
+    return saved != null ? saved === "1" : window.matchMedia("(min-width: 1536px)").matches;
+  });
+  const [aiWidth, setAiWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(AI_WIDTH_KEY));
+    return Number.isFinite(saved) && saved > 0 ? clamp(saved, AI_MIN_WIDTH, AI_MAX_WIDTH) : 400;
+  });
+  const aiDock = useViewportFitHeight(aiOpen && isDesktop);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const objectUrlsRef = useRef<Set<string>>(new Set());
 
@@ -270,8 +336,122 @@ export default function ExamQuestionsPage() {
 
   const isMultiPart = test?.partsMode === "multi" && !!test.parts?.length;
 
+  /** A part's own marks (set in Test Structure) win over the test-wide default. */
+  const marksForPart = (partId?: string) => {
+    const partMarks = partId ? test?.parts?.find((p) => p.id === partId)?.marksPerQuestion : undefined;
+    return (isQuestionMarkOption(partMarks ?? 0) ? partMarks : testDefaultMarks) as QuestionMarkOption;
+  };
+
   const addQuestion = (partId?: string) => {
-    setEditorQuestions((prev) => [...prev, newQuestion(testDefaultMarks, partId)]);
+    setEditorQuestions((prev) => [...prev, newQuestion(marksForPart(partId), partId)]);
+  };
+
+  const setAiPanelOpen = (open: boolean) => {
+    setAiOpen(open);
+    localStorage.setItem(AI_OPEN_KEY, open ? "1" : "0");
+  };
+
+  const startAiResize = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = aiWidth;
+    let latest = startWidth;
+    const move = (ev: PointerEvent) => {
+      latest = clamp(startWidth + ev.clientX - startX, AI_MIN_WIDTH, AI_MAX_WIDTH);
+      setAiWidth(latest);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      localStorage.setItem(AI_WIDTH_KEY, String(Math.round(latest)));
+    };
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  /** Adds AI-suggested questions to the editor (unsaved until Save All). */
+  const addAiQuestions = useCallback(
+    (items: AiSuggestedQuestion[], partId?: string): string[] => {
+      const marks = marksForPart(partId);
+      const created: EditorQuestion[] = items.map((item) => {
+        const base = newQuestion(marks, partId);
+        const options = [...item.options.slice(0, 5)];
+        while (options.length < 5) options.push(DEFAULT_5_OPTIONS[options.length]);
+        return {
+          ...base,
+          text: item.text,
+          options,
+          correctIndex: item.correctIndex >= 0 && item.correctIndex < options.length ? item.correctIndex : null,
+        };
+      });
+      setEditorQuestions((prev) => [...prev, ...created]);
+      return created.map((q) => q.localId);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [test, testDefaultMarks],
+  );
+
+  const focusEditorQuestion = useCallback((localId: string) => {
+    const el = document.getElementById(`exam-q-${localId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("ring-2", "ring-indigo-400");
+    setTimeout(() => el.classList.remove("ring-2", "ring-indigo-400"), 1800);
+  }, []);
+
+  const aiContextTexts = useMemo(
+    () =>
+      editorQuestions
+        .map((q) => q.text.trim())
+        .filter(Boolean)
+        .slice(-40),
+    [editorQuestions],
+  );
+
+  const aiParts = useMemo(
+    () =>
+      test?.partsMode === "multi" && test.parts?.length
+        ? test.parts.slice().sort((a, b) => a.order - b.order).map((p) => ({ id: p.id, label: formatPartLabel(p) }))
+        : undefined,
+    [test],
+  );
+
+  const renderAiPanel = (onClose?: () => void, onFocus: (id: string) => void = focusEditorQuestion) =>
+    test ? (
+      <AiQuestionAssistant
+        testId={testId}
+        testTitle={test.title}
+        subject={test.subject}
+        parts={aiParts}
+        existingQuestionTexts={aiContextTexts}
+        onAddQuestions={addAiQuestions}
+        onFocusQuestion={onFocus}
+        onClose={onClose}
+      />
+    ) : null;
+
+  const addedByPart = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const q of editorQuestions) {
+      if (q.partId) counts[q.partId] = (counts[q.partId] || 0) + 1;
+    }
+    return counts;
+  }, [editorQuestions]);
+
+  const hasUnsavedQuestions = editorQuestions.some(
+    (q) => savedSnapshots[q.localId] !== editorSnapshot(q),
+  );
+
+  const goNext = () => {
+    if (hasUnsavedQuestions) {
+      alert("Click Save All first. You have unsaved question changes.");
+      return;
+    }
+    navigate(`/admin/tests/${testId}/settings?step=settings`);
   };
 
   const setQuestionPart = (localId: string, partId: string) => {
@@ -534,7 +714,7 @@ export default function ExamQuestionsPage() {
   };
 
   const renderQuestionCard = (q: EditorQuestion, displayPos: number) => (
-    <Card key={q.localId}>
+    <Card key={q.localId} id={`exam-q-${q.localId}`} className="scroll-mt-24 transition-shadow">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between gap-3">
           <CardTitle className="text-base">Question {displayPos + 1}</CardTitle>
@@ -705,7 +885,79 @@ export default function ExamQuestionsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex items-start gap-5">
+      {aiOpen && isDesktop ? (
+        <div
+          ref={aiDock.ref}
+          className="sticky top-2 z-10 shrink-0 self-start"
+          style={{ width: aiWidth, height: aiDock.height }}
+        >
+          {renderAiPanel(() => setAiPanelOpen(false))}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize AI assistant"
+            onPointerDown={startAiResize}
+            onDoubleClick={() => {
+              setAiWidth(400);
+              localStorage.setItem(AI_WIDTH_KEY, "400");
+            }}
+            className="group absolute -right-3 top-0 flex h-full w-3 cursor-col-resize items-center justify-center"
+          >
+            <div className="h-10 w-1 rounded-full bg-slate-300 transition-colors group-hover:bg-indigo-400" />
+          </div>
+        </div>
+      ) : null}
+
+      {!isDesktop ? (
+        <Sheet open={aiOpen} onOpenChange={setAiPanelOpen}>
+          <SheetContent side="left" className="w-[94vw] max-w-md gap-0 border-0 bg-transparent p-2 shadow-none [&>button]:hidden">
+            <SheetHeader className="sr-only">
+              <SheetTitle>AI question assistant</SheetTitle>
+              <SheetDescription>Chat with ChatGPT to draft questions and add them to this test.</SheetDescription>
+            </SheetHeader>
+            {renderAiPanel(() => setAiPanelOpen(false), (id) => {
+              setAiPanelOpen(false);
+              setTimeout(() => focusEditorQuestion(id), 350);
+            })}
+          </SheetContent>
+        </Sheet>
+      ) : null}
+
+      <div className="min-h-[calc(100vh-8rem)] min-w-0 flex-1 space-y-6">
+      <ExamWizardStepper current={2} testId={testId} />
+
+      {aiOpen ? null : (
+        <button
+          type="button"
+          onClick={() => setAiPanelOpen(true)}
+          className="group flex w-full items-center gap-3 rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-violet-50 px-4 py-3 text-left shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white">
+            <Sparkles className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-slate-900">Draft questions with AI</span>
+            <span className="block truncate text-xs text-slate-500">
+              Chat with ChatGPT, review suggested questions and answers, and add them in one click.
+            </span>
+          </span>
+          <span className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-indigo-700">
+            Open assistant
+          </span>
+        </button>
+      )}
+
+      {test ? (
+        <TestStructurePanel
+          test={test}
+          addedByPart={addedByPart}
+          totalAdded={editorQuestions.length}
+          disabled={savingAll}
+          onSaved={(updates) => setTest((prev) => (prev ? { ...prev, ...updates } : prev))}
+        />
+      ) : null}
+
       <Card className="border-indigo-100 bg-indigo-50/40">
         <CardContent className="pt-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -801,10 +1053,16 @@ export default function ExamQuestionsPage() {
             </Button>
             <Button
               variant="outline"
-              onClick={() => navigate(`/admin/tests/${testId}/publish`)}
+              onClick={() => navigate(`/admin/tests/${testId}/settings?step=basics`)}
+            >
+              Back
+            </Button>
+            <Button
+              className="bg-indigo-600 hover:bg-indigo-700"
+              onClick={goNext}
               disabled={editorQuestions.length === 0}
             >
-              Next: Publish
+              Next: Settings
             </Button>
           </div>
           <div className="mt-2 text-center text-[11px] text-slate-500">
@@ -823,6 +1081,7 @@ export default function ExamQuestionsPage() {
           onImported={(result) => void handleImported(result)}
         />
       ) : null}
+      </div>
     </div>
   );
 }

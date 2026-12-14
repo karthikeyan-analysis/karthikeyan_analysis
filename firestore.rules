@@ -341,6 +341,59 @@ service cloud.firestore {
       }
     }
 
+    // ── Phone-camera monitoring (KA Learning app ↔ laptop CBT) ───────────────
+    // Doc id is "{testId}_{uid}". The laptop creates it with a one-time pairing
+    // token; the phone (same student account) connects and then sends heartbeats
+    // stamped with the SERVER time, so client clocks cannot fake liveness.
+    function monitorOwner(sessionId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/monitorSessions/$(sessionId)).data.uid == request.auth.uid;
+    }
+
+    match /monitorSessions/{sessionId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && (resource == null || resource.data.uid == request.auth.uid));
+
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && sessionId == request.resource.data.testId + "_" + request.auth.uid
+        && request.resource.data.status == "waiting"
+        && request.resource.data.pairToken is string
+        && !request.resource.data.keys().hasAny([
+          "lastHeartbeatServer", "phoneState", "pairedAt", "phoneDevice", "endedAt"
+        ]);
+
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.testId == resource.data.testId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "status", "pairToken", "pairingCreatedAt", "studentName", "pairedAt",
+            "phoneDevice", "phoneState", "lastHeartbeatServer", "endedAt"
+          ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(["lastHeartbeatServer"])
+            || !("lastHeartbeatServer" in request.resource.data)
+            || request.resource.data.lastHeartbeatServer == request.time
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      // Newest low-resolution still from the phone camera (overwritten each time).
+      match /frames/{frameId} {
+        allow read: if isAdmin() || monitorOwner(sessionId);
+        allow create, update: if frameId == "latest"
+          && monitorOwner(sessionId)
+          && request.resource.data.capturedAtServer == request.time
+          && request.resource.data.image is string
+          && request.resource.data.image.size() < 150000;
+        allow delete: if isAdmin();
+      }
+    }
+
     match /{document=**} {
       allow read, write: if isAdmin();
     }

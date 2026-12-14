@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.studentPortalLogin = exports.hasOtherExamAttempt = exports.getExamAnswerKeys = exports.submitExamAttempt = exports.resetCoHostPassword = exports.deleteCoHost = exports.createCoHost = exports.getRecordingPlaybackUrl = exports.getRecordingUploadUrl = exports.realtimeProxy = void 0;
+exports.studentPortalLogin = exports.aiQuestionAssistant = exports.hasOtherExamAttempt = exports.getExamAnswerKeys = exports.submitExamAttempt = exports.resetCoHostPassword = exports.deleteCoHost = exports.createCoHost = exports.getRecordingPlaybackUrl = exports.getRecordingUploadUrl = exports.realtimeProxy = void 0;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 admin.initializeApp();
@@ -51,6 +51,8 @@ var attempts_1 = require("./exams/attempts");
 Object.defineProperty(exports, "submitExamAttempt", { enumerable: true, get: function () { return attempts_1.submitExamAttempt; } });
 Object.defineProperty(exports, "getExamAnswerKeys", { enumerable: true, get: function () { return attempts_1.getExamAnswerKeys; } });
 Object.defineProperty(exports, "hasOtherExamAttempt", { enumerable: true, get: function () { return attempts_1.hasOtherExamAttempt; } });
+var questionAssistant_1 = require("./ai/questionAssistant");
+Object.defineProperty(exports, "aiQuestionAssistant", { enumerable: true, get: function () { return questionAssistant_1.aiQuestionAssistant; } });
 /**
  * studentPortalLogin — username + password sign-in for students who cannot use Google.
  *

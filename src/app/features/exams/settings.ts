@@ -28,6 +28,8 @@ export const DEFAULT_EXAM_SETTINGS: Required<ExamAdvancedSettings> = {
   disablePrinting: true,
   notifyOnSubmitMode: "account_default",
   notificationEmails: [],
+  mobileMonitoring: "off",
+  laptopOnly: false,
 };
 
 export function applySystemExamSettingLocks(

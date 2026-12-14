@@ -1,3 +1,5 @@
+import type { MobileMonitoringMode } from "../monitoring/monitorTypes";
+
 export type ExamVisibility = "BATCH" | "SELECTIVE";
 
 export type ExamShowAnswersAfter = "immediate" | "after_end" | "never";
@@ -43,6 +45,14 @@ export interface ExamAdvancedSettings {
   disablePrinting?: boolean;
   notifyOnSubmitMode?: "account_default" | "yes" | "no";
   notificationEmails?: string[];
+  /**
+   * Phone-camera monitoring through the KA Learning app.
+   * "required": test starts only after the phone is paired, and pauses if it drops.
+   * "optional": students may pair; nothing is blocked. "off" (default): not used.
+   */
+  mobileMonitoring?: MobileMonitoringMode;
+  /** When true the test can only be attended on a laptop/desktop (not a phone or tablet). */
+  laptopOnly?: boolean;
 }
 
 /** A labeled section of a multi-part test (e.g. "Part A" tagged with subject "Mathematics"). */
@@ -58,7 +68,20 @@ export interface ExamPart {
   totalQuestions?: number;
   /** Synced from the sum of marks of questions assigned to this part. */
   totalMarks?: number;
+  /** Planned number of questions for this part (set in the Questions step). */
+  targetQuestions?: number;
+  /** Default marks for new questions added to this part (1, 1.5 or 2). */
+  marksPerQuestion?: number;
 }
+
+/** Choices for the "Test Type" field on the Basics step. */
+export const EXAM_TEST_TYPES = [
+  "Unit Test",
+  "Revision Test",
+  "Chapter Test",
+  "Mock Test",
+  "Full Test",
+] as const;
 
 export interface ExamTest {
   id: string;
@@ -68,6 +91,8 @@ export interface ExamTest {
   /** All batches that can access this test (BATCH visibility). */
   batchIds?: string[];
   subject: string;
+  /** e.g. "Unit Test", "Mock Test" (see EXAM_TEST_TYPES). */
+  testType?: string;
   /** How the subject label was assigned while creating the test. */
   subjectMode?: "common" | "per_batch";
   /** Optional per-batch subject labels for shared tests across different batches. */

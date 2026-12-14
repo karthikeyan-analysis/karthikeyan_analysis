@@ -41,6 +41,7 @@ import {
 } from "../../features/exams/adminTestReportUtils";
 import { formatExamBatchLabel } from "../../features/exams/examBatchUtils";
 import { formatPartLabel } from "../../features/exams/examScoring";
+import { resultSummary } from "../../features/exams/resultSummary";
 import {
   computeThreeSectionBreakdown,
   resolveThreeSections,
@@ -155,6 +156,11 @@ export default function ExamResults() {
         resolveParticipant: resolveAttemptParticipant,
       });
     }, [test, questions, keys, attempts, students]);
+
+  const summary = useMemo(
+    () => resultSummary(threeSectionRows),
+    [threeSectionRows],
+  );
 
   const subtitle = useMemo(() => {
     if (!test) return "";
@@ -577,6 +583,30 @@ export default function ExamResults() {
             <span className="ml-2">Download Excel</span>
           </Button>
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        {[
+          ["Students", summary.students],
+          ["Submitted", summary.submitted],
+          ["Not Completed", summary.notCompleted],
+          ["Highest Score", summary.highestScore ?? "—"],
+          ["Average Score", summary.averageScore ?? "—"],
+          [
+            "Average %",
+            summary.averagePercent == null ? "—" : `${summary.averagePercent}%`,
+          ],
+        ].map(([label, value]) => (
+          <div
+            key={String(label)}
+            className="rounded-lg border bg-white px-4 py-3 shadow-sm"
+          >
+            <div className="text-xs text-slate-500">{label}</div>
+            <div className="text-2xl font-semibold text-slate-900">
+              {value}
+            </div>
+          </div>
+        ))}
       </div>
 
       <Card>

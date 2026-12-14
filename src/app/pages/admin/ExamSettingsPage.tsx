@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import ExamWizardStepper from "../../components/exams/ExamWizardStepper";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
 import { useData } from "../../context/DataContext";
 import { Button } from "../../components/ui/button";
 import {
@@ -32,11 +40,12 @@ import {
   getExamBatchIds,
   normalizeExamBatchFields,
 } from "../../features/exams/examBatchUtils";
-import type {
-  ExamAdvancedSettings,
-  ExamTest,
+import {
+  EXAM_TEST_TYPES,
+  type ExamAdvancedSettings,
+  type ExamTest,
 } from "../../features/exams/types";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 
 // ── datetime-local helpers ────────────────────────────────────────────────────
 
@@ -57,6 +66,7 @@ function fromDatetimeLocal(value: string): string {
 
 type FormState = {
   title: string;
+  testType: string;
   subject: string;
   batchMode: ExamBatchMode;
   batchIds: string[];
@@ -76,6 +86,13 @@ export default function ExamSettingsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const testId = id || "";
+  // ?step=basics (wizard step 1) | ?step=settings (wizard step 3) | none = full page.
+  const [searchParams] = useSearchParams();
+  const stepParam = searchParams.get("step");
+  const step: "basics" | "settings" | "all" =
+    stepParam === "basics" || stepParam === "settings" ? stepParam : "all";
+  const showBasics = step === "basics" || step === "all";
+  const showRest = step === "settings" || step === "all";
   const { students, batches } = useData();
   const [test, setTest] = useState<ExamTest | null>(null);
   const [saving, setSaving] = useState(false);
@@ -97,6 +114,7 @@ export default function ExamSettingsPage() {
       setTest(t);
       setForm({
         title: t.title || "",
+        testType: t.testType || EXAM_TEST_TYPES[0],
         subject: t.subject || "",
         batchMode: inferExamBatchMode(getExamBatchIds(t)),
         batchIds: getExamBatchIds(t),
@@ -133,6 +151,7 @@ export default function ExamSettingsPage() {
         setTest(t);
         setForm({
           title: t.title || "",
+          testType: t.testType || EXAM_TEST_TYPES[0],
           subject: t.subject || "",
           batchMode: inferExamBatchMode(getExamBatchIds(t)),
           batchIds: getExamBatchIds(t),
@@ -177,6 +196,8 @@ export default function ExamSettingsPage() {
     );
   }, [form, batches]);
 
+  const windowMinutes = form ? minutesBetween(form.startAt, form.endAt) : null;
+
   const patch = (partial: Partial<FormState>) =>
     setForm((prev) => (prev ? { ...prev, ...partial } : prev));
 
@@ -185,7 +206,16 @@ export default function ExamSettingsPage() {
       prev ? { ...prev, settings: { ...prev.settings, ...partial } } : prev,
     );
 
+  /** True only when the last save() finished successfully (used by Next / Back buttons). */
+  const lastSaveOk = useRef(false);
+
+  const saveThen = async (path: string) => {
+    await save();
+    if (lastSaveOk.current) navigate(path);
+  };
+
   const save = async () => {
+    lastSaveOk.current = false;
     if (!form || !test) return;
     if (!form.title.trim()) {
       alert("Test name is required.");
@@ -217,7 +247,8 @@ export default function ExamSettingsPage() {
       return;
     }
 
-    if (form.passcode.trim() === "" && !test.accessPasswordHash) {
+    // The passcode is chosen in step 3; the Basics step does not need it yet.
+    if (step !== "basics" && form.passcode.trim() === "" && !test.accessPasswordHash) {
       alert("Set a passcode — every test requires one.");
       return;
     }
@@ -234,6 +265,7 @@ export default function ExamSettingsPage() {
     try {
       const updates: Partial<ExamTest> = {
         title: form.title.trim(),
+        testType: form.testType,
         subject: form.subject.trim(),
         batchId: batchFields.batchId,
         batchIds: batchFields.batchIds,
@@ -266,6 +298,7 @@ export default function ExamSettingsPage() {
       );
       setTest((prev) => (prev ? { ...prev, ...updates } : prev));
       patch({ passcode: "" });
+      lastSaveOk.current = true;
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus("idle"), 3000);
     } catch (e) {
@@ -302,6 +335,10 @@ export default function ExamSettingsPage() {
 
   return (
     <div className="space-y-6">
+      {step !== "all" && (
+        <ExamWizardStepper current={step === "basics" ? 1 : 3} testId={testId} />
+      )}
+
       {/* ── Sticky header bar ── */}
       <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div>
@@ -341,22 +378,48 @@ export default function ExamSettingsPage() {
       </div>
 
       {/* ── 1. Basic Info ── */}
-      <Section title="Basic Info">
+      {showBasics && (
+      <Section title="Basic Details">
         <Field label="Test Name" required>
           <Input
             value={form.title}
             onChange={(e) => patch({ title: e.target.value })}
-            placeholder="e.g. Eco Class Test-05"
+            placeholder="e.g. Unit Test 03 – Statistics"
           />
         </Field>
 
-        <Field label="Subject">
-          <Input
-            value={form.subject}
-            onChange={(e) => patch({ subject: e.target.value })}
-            placeholder="e.g. Economics"
-          />
-        </Field>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Test Type" required>
+            <Select
+              value={form.testType}
+              onValueChange={(v) => patch({ testType: v })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select test type" />
+              </SelectTrigger>
+              <SelectContent>
+                {[
+                  ...new Set<string>([
+                    ...EXAM_TEST_TYPES,
+                    ...(form.testType ? [form.testType] : []),
+                  ]),
+                ].map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {t}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field label="Subject">
+            <Input
+              value={form.subject}
+              onChange={(e) => patch({ subject: e.target.value })}
+              placeholder="e.g. Statistics"
+            />
+          </Field>
+        </div>
 
         <ExamBatchAssignmentFields
           batches={batches.map((b) => ({ id: b.id, name: b.name }))}
@@ -367,11 +430,17 @@ export default function ExamSettingsPage() {
             patch({ batchIds, batchMode: inferExamBatchMode(batchIds) })
           }
         />
+        <div className="text-right text-xs font-semibold text-indigo-700">
+          Selected: {form.batchIds.length} Batch{form.batchIds.length === 1 ? "" : "es"}
+        </div>
       </Section>
+      )}
 
+      {showRest && (
+      <>
       {/* ── 2. Exam Window ── */}
       <Section
-        title="Exam Window"
+        title="Schedule"
         description="When students are allowed to open and start this exam. Outside this window it shows as Upcoming or Closed."
       >
         <div className="grid grid-cols-2 gap-4">
@@ -403,6 +472,21 @@ export default function ExamSettingsPage() {
             className="max-w-[140px]"
           />
         </Field>
+
+        {windowMinutes !== null && (
+          <div className="rounded-lg bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
+            Exam window: <b>{windowMinutes} minutes</b> ({formatClock(form.startAt)} – {formatClock(form.endAt)})
+            {windowMinutes !== parseInt(form.durationMinutes || "0", 10) && (
+              <button
+                type="button"
+                className="ml-3 font-semibold text-indigo-700 underline"
+                onClick={() => patch({ durationMinutes: String(windowMinutes) })}
+              >
+                Use {windowMinutes} min as the time limit
+              </button>
+            )}
+          </div>
+        )}
       </Section>
 
       {/* ── 3. Questions ── */}
@@ -493,24 +577,123 @@ export default function ExamSettingsPage() {
         />
       </Section>
 
-      {/* ── Footer save ── */}
-      <div className="flex justify-end gap-2 pb-8">
-        <Button
-          variant="outline"
-          onClick={() => navigate(`/admin/tests/${testId}/questions`)}
-        >
-          Next: Questions
-        </Button>
-        <Button
-          className="bg-indigo-600 hover:bg-indigo-700"
-          onClick={() => void save()}
-          disabled={saving}
-        >
-          {saving ? "Saving…" : "Save Settings"}
-        </Button>
-      </div>
+      {/* ── Monitoring & Access ── */}
+      <Section
+        title="Monitoring & Access"
+        description="How students are supervised and where they may take this test."
+      >
+        <Toggle
+          label="Live Video Monitoring (Student App)"
+          description="Students pair their phone camera in the KA Learning app by scanning a QR code. The test cannot start until the phone is verified."
+          checked={form.settings.mobileMonitoring !== "off"}
+          onChange={(v) => patchSettings({ mobileMonitoring: v ? "required" : "off" })}
+        />
+        {form.settings.mobileMonitoring !== "off" && (
+          <div className="ml-7 flex flex-wrap gap-4 text-sm">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="radio"
+                name="mobile-monitoring-mode"
+                checked={form.settings.mobileMonitoring === "required"}
+                onChange={() => patchSettings({ mobileMonitoring: "required" })}
+              />
+              Mandatory — the test pauses if the phone disconnects
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="radio"
+                name="mobile-monitoring-mode"
+                checked={form.settings.mobileMonitoring === "optional"}
+                onChange={() => patchSettings({ mobileMonitoring: "optional" })}
+              />
+              Optional — students may pair, nothing is blocked
+            </label>
+          </div>
+        )}
+
+        <Toggle
+          label="Laptop CBT Access Only"
+          description="Blocks phones and tablets from opening this test. Students must use a laptop or desktop."
+          checked={form.settings.laptopOnly === true}
+          onChange={(v) => patchSettings({ laptopOnly: v })}
+        />
+
+        <label className="flex items-start gap-3 opacity-80">
+          <Checkbox checked disabled className="mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-slate-800">Require Passcode / Hall Ticket</p>
+            <p className="text-xs text-slate-500">Always on: every test needs the passcode above.</p>
+          </div>
+        </label>
+      </Section>
+      </>
+      )}
+
+      {/* ── Footer ── */}
+      {step === "basics" ? (
+        <div className="flex justify-between gap-2 pb-8">
+          <Button variant="outline" onClick={() => navigate("/admin/tests")} disabled={saving}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Cancel
+          </Button>
+          <Button
+            className="bg-indigo-600 hover:bg-indigo-700"
+            onClick={() => void saveThen(`/admin/tests/${testId}/questions`)}
+            disabled={saving}
+          >
+            {saving ? "Saving…" : "Next: Add Questions"}
+            {!saving && <ArrowRight className="ml-2 h-4 w-4" />}
+          </Button>
+        </div>
+      ) : step === "settings" ? (
+        <div className="flex justify-between gap-2 pb-8">
+          <Button
+            variant="outline"
+            onClick={() => navigate(`/admin/tests/${testId}/questions`)}
+            disabled={saving}
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back
+          </Button>
+          <Button
+            className="bg-indigo-600 hover:bg-indigo-700"
+            onClick={() => void saveThen(`/admin/tests/${testId}/publish`)}
+            disabled={saving}
+          >
+            {saving ? "Saving…" : "Next: Review"}
+            {!saving && <ArrowRight className="ml-2 h-4 w-4" />}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex justify-end gap-2 pb-8">
+          <Button
+            variant="outline"
+            onClick={() => navigate(`/admin/tests/${testId}/questions`)}
+          >
+            Next: Questions
+          </Button>
+          <Button
+            className="bg-indigo-600 hover:bg-indigo-700"
+            onClick={() => void save()}
+            disabled={saving}
+          >
+            {saving ? "Saving…" : "Save Settings"}
+          </Button>
+        </div>
+      )}
     </div>
   );
+}
+
+/** Minutes between two datetime-local values, or null when either is missing/invalid. */
+function minutesBetween(startLocal: string, endLocal: string): number | null {
+  if (!startLocal || !endLocal) return null;
+  const ms = new Date(endLocal).getTime() - new Date(startLocal).getTime();
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms / 60000) : null;
+}
+
+function formatClock(local: string): string {
+  const d = new Date(local);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 }
 
 // ── Small helper components ────────────────────────────────────────────────────

@@ -12,6 +12,7 @@ export {
   getExamAnswerKeys,
   hasOtherExamAttempt,
 } from "./exams/attempts";
+export { aiQuestionAssistant } from "./ai/questionAssistant";
 
 /**
  * studentPortalLogin — username + password sign-in for students who cannot use Google.

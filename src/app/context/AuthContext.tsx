@@ -130,6 +130,10 @@ export async function resetStudentDevice(studentDocId: string): Promise<void> {
     activeSessionToken: deleteField(),
     activeDevice: deleteField(),
     activeDeviceLoginAt: deleteField(),
+    // The phone app keeps its own lock (so phone + laptop can be signed in together).
+    activeMobileSessionToken: deleteField(),
+    activeMobileDevice: deleteField(),
+    activeMobileLoginAt: deleteField(),
   } as any);
 }
 // ─────────────────────────────────────────────────────────────────────────────
