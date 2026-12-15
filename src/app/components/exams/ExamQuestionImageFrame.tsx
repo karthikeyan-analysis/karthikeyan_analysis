@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "../ui/utils";
 
@@ -9,6 +9,8 @@ type ExamQuestionImageFrameProps = {
   className?: string;
   /** `viewport` caps height (admin previews). `full` shows the entire pasted screenshot. */
   display?: "viewport" | "full";
+  /** Click the figure to open it enlarged; the mouse wheel zooms. */
+  zoomable?: boolean;
 };
 
 /**
@@ -26,8 +28,20 @@ function Frame({
   questionNo,
   className,
   display = "viewport",
+  zoomable = false,
 }: ExamQuestionImageFrameProps) {
   const isFull = display === "full";
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    if (!zoomOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setZoomOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoomOpen]);
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(
     "loading",
   );
@@ -102,12 +116,46 @@ function Frame({
             isFull
               ? "w-full h-auto max-w-full"
               : "max-h-full max-w-full h-auto w-auto",
+            zoomable && "cursor-zoom-in",
           )}
           loading="eager"
           decoding="async"
           draggable={false}
+          onClick={
+            zoomable
+              ? () => {
+                  setScale(1);
+                  setZoomOpen(true);
+                }
+              : undefined
+          }
         />
       </div>
+      {zoomable && zoomOpen ? (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-auto bg-black/80 p-4"
+          role="dialog"
+          aria-label="Enlarged question figure"
+          onClick={() => setZoomOpen(false)}
+          onWheel={(e) =>
+            setScale((s) =>
+              Math.min(4, Math.max(0.5, s + (e.deltaY < 0 ? 0.15 : -0.15))),
+            )
+          }
+        >
+          <img
+            src={src}
+            alt={alt}
+            draggable={false}
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: `${scale * 100}%`, maxWidth: "none" }}
+            className="m-auto h-auto select-none bg-white"
+          />
+          <div className="fixed bottom-3 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1 text-xs text-white">
+            Scroll the mouse wheel to zoom · click outside or press Esc to close
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

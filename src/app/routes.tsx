@@ -11,6 +11,7 @@ import MediaLibrary from "./pages/student/MediaLibrary";
 import TestSchedule from "./pages/student/TestSchedule";
 import TakeExam from "./pages/student/TakeExam";
 import ExamResult from "./pages/student/ExamResult";
+import ExamCompletion from "./pages/student/ExamCompletion";
 import ResponseSheetPage from "./pages/student/ResponseSheetPage";
 import GuestExamJoin from "./pages/student/GuestExamJoin";
 import VideoPlayer from "./pages/student/VideoPlayer";
@@ -278,6 +279,15 @@ export const router = createBrowserRouter([
     element: (
       <StudentOnlyRoute>
         <TakeExam />
+      </StudentOnlyRoute>
+    ),
+  },
+  {
+    // Feedback → assessment summary → exit, shown right after submission.
+    path: "/student/tests/:id/complete",
+    element: (
+      <StudentOnlyRoute>
+        <ExamCompletion />
       </StudentOnlyRoute>
     ),
   },

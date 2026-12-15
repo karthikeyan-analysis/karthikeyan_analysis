@@ -9,7 +9,32 @@ import { cn } from "../../components/ui/utils";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Checkbox } from "../../components/ui/checkbox";
-import { PLATFORM_INSTRUCTIONS_TEXT } from "./cbtInstructions";
+import {
+  CBT_DECLARATION_TEXT,
+  PLATFORM_INSTRUCTIONS_TEXT,
+} from "./cbtInstructions";
+import {
+  CBT_FONT,
+  CandidatePhoto,
+  CandidateSidebar,
+  CbtFooter,
+  CbtLogoBar,
+  PaletteShape,
+  cbtSystemName,
+} from "../../components/exams/CbtParts";
+import {
+  buildCbtSectionSummary,
+  cbtPaletteStatus,
+  cbtSectionIdOf,
+  cbtSummaryStorageKey,
+  getCbtSections,
+} from "../../features/exams/cbtSummary";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import instruction1 from "../../../instructions/1.jpg";
 import instruction2 from "../../../instructions/2.jpg";
 import instruction3 from "../../../instructions/3.jpg";
@@ -52,6 +77,7 @@ import {
   Eye,
   FileQuestion,
   Flag,
+  Info,
   Layers,
   Loader2,
   Megaphone,
@@ -95,6 +121,18 @@ import { toast } from "sonner";
 import { useLiveTestPresence } from "../../features/liveTests/useLiveTestPresence";
 import type { LiveTestSession } from "../../features/liveTests/liveTestTypes";
 import { enrolledStudentsCanAccessTest } from "../../features/exams/settings";
+
+const INSTRUCTION_PAGES = [
+  instruction1,
+  instruction2,
+  instruction3,
+  instruction4,
+  instruction5,
+  instruction6,
+  instruction7,
+  instruction8,
+  instruction9,
+];
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
@@ -434,6 +472,11 @@ export default function TakeExam({
   );
   const [instructionsOk, setInstructionsOk] = useState(false);
   const [instructionsChecked, setInstructionsChecked] = useState(false);
+  /** Candidate has pressed "Sign In" on the verification screen (per page load). */
+  const [loginConfirmed, setLoginConfirmed] = useState(false);
+  /** 1 = "Instructions", 2 = "Other Important Instructions" + declaration. */
+  const [instructionPage, setInstructionPage] = useState<1 | 2>(1);
+  const [showInstructionsDialog, setShowInstructionsDialog] = useState(false);
 
   useEffect(() => {
     if (!uid || !testId) return;
@@ -516,25 +559,14 @@ export default function TakeExam({
   }, [questions.length, visited]);
 
   const paletteStatus = useMemo(() => {
-    const statusById: Record<
-      string,
-      | "not_visited"
-      | "not_answered"
-      | "answered"
-      | "marked_for_review"
-      | "answered_marked"
-    > = {};
-
+    const statusById: Record<string, ReturnType<typeof cbtPaletteStatus>> = {};
     questionIdOrder.forEach((qid) => {
-      const isVisited = !!visited[qid];
-      const hasAnswer = answers[qid] != null;
-      const isMarked = markedForReview.includes(qid);
-      if (!isVisited) statusById[qid] = "not_visited";
-      else if (isMarked && hasAnswer) statusById[qid] = "answered_marked";
-      else if (isMarked) statusById[qid] = "marked_for_review";
-      else statusById[qid] = hasAnswer ? "answered" : "not_answered";
+      statusById[qid] = cbtPaletteStatus(
+        !!visited[qid],
+        answers[qid] != null,
+        markedForReview.includes(qid),
+      );
     });
-
     return statusById;
   }, [answers, markedForReview, questionIdOrder, visited]);
 
@@ -562,47 +594,6 @@ export default function TakeExam({
     });
     return { groups, orphan };
   }, [test, questions]);
-
-  const renderPaletteButton = (q: ExamQuestionPublic, idx: number) => {
-    const st = paletteStatus[q.id];
-    const isCurrent = idx === currentIndex;
-    const base =
-      st === "answered"
-        ? "bg-emerald-600 text-white border-emerald-600"
-        : st === "answered_marked"
-          ? "bg-violet-600 text-white border-violet-600"
-          : st === "marked_for_review"
-            ? "bg-violet-600 text-white border-violet-600"
-            : st === "not_answered"
-              ? "bg-red-600 text-white border-red-600"
-              : "bg-slate-100 text-slate-900 border-slate-300";
-
-    return (
-      <button
-        key={q.id}
-        className={cn(
-          "relative h-9 rounded-lg border text-xs font-semibold transition-all",
-          base,
-          isCurrent &&
-            st === "not_answered" &&
-            "ring-2 ring-red-800 ring-offset-2",
-          isCurrent &&
-            st !== "not_answered" &&
-            "ring-2 ring-indigo-400 ring-offset-2",
-          st === "not_visited" && "hover:bg-slate-50",
-        )}
-        onClick={() => goToQuestion(idx)}
-      >
-        {st === "answered_marked" ? (
-          <span
-            className="absolute -right-1.5 -top-1.5 h-4 w-4 rounded-full border-2 border-white bg-emerald-500 shadow-sm ring-1 ring-emerald-700/20"
-            title="Answered and marked for review"
-          />
-        ) : null}
-        {idx + 1}
-      </button>
-    );
-  };
 
   useEffect(() => {
     if (!uid || !testId) return;
@@ -1127,7 +1118,23 @@ export default function TakeExam({
       setAttemptStatus("submitted");
       setAttemptSubmittedAtIso(result.submittedAt || new Date().toISOString());
       setScore({ score: result.score, maxScore: result.maxScore });
-      navigate(`/student/tests/${testId}/result`, {
+      // The completion screens (feedback → assessment summary → exit) need the
+      // question-status counts, which only exist in this session.
+      try {
+        sessionStorage.setItem(
+          cbtSummaryStorageKey(testId, uid),
+          JSON.stringify(
+            buildCbtSectionSummary(
+              test,
+              questions,
+              answers,
+              markedForReview,
+              visited,
+            ),
+          ),
+        );
+      } catch {}
+      navigate(`/student/tests/${testId}/complete`, {
         replace: true,
         state: { allowPdfDownload: true },
       });
@@ -1411,75 +1418,6 @@ export default function TakeExam({
     );
   }
 
-  if (test.accessPasswordHash && !pwVerified) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
-          <CardContent className="p-6 space-y-4">
-            <div>
-              <div className="text-lg font-semibold text-slate-900">
-                Enter test password
-              </div>
-              <div className="text-sm text-slate-600 mt-1">
-                This exam is password protected. Ask your admin/trainer for the
-                password.
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label>Password</Label>
-              <Input
-                type="password"
-                value={pwInput}
-                onChange={(e) => {
-                  setPwInput(e.target.value);
-                  setPwError(null);
-                }}
-                placeholder="Password"
-              />
-              {pwError ? (
-                <div className="text-sm text-rose-600">{pwError}</div>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                className="bg-indigo-600 hover:bg-indigo-700"
-                disabled={pwChecking || !pwInput.trim()}
-                onClick={async () => {
-                  if (!test.accessPasswordHash) {
-                    setPwVerified(true);
-                    return;
-                  }
-                  try {
-                    setPwChecking(true);
-                    const h = await sha256Base64(pwInput.trim());
-                    if (h !== test.accessPasswordHash) {
-                      setPwError("Wrong password. Try again.");
-                      return;
-                    }
-                    localStorage.setItem(pwSessionKey, "1");
-                    setPwVerified(true);
-                  } catch (e) {
-                    console.error(e);
-                    setPwError("Could not verify password. Please try again.");
-                  } finally {
-                    setPwChecking(false);
-                  }
-                }}
-              >
-                {pwChecking ? "Checking..." : "Continue"}
-              </Button>
-              <Button variant="outline" onClick={handleExit}>
-                Back
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   if (laptopBlocked && !isAttemptSubmitted) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4">
@@ -1503,167 +1441,266 @@ export default function TakeExam({
     );
   }
 
-  if (!instructionsOk && !isAttemptSubmitted) {
-    const tamilFriendlyFont =
-      'font-["Noto_Sans_Tamil","Nirmala_UI","Latha","Hind_Madurai","Inter",system-ui,sans-serif]';
-    const instructionPages = [
-      instruction1,
-      instruction2,
-      instruction3,
-      instruction4,
-      instruction5,
-      instruction6,
-      instruction7,
-      instruction8,
-      instruction9,
-    ];
+  const candidateName = user.name || "Student";
+  const candidateIdLabel =
+    user.studentId || user.studentRecordId || user.email || "";
+
+  // ── Screen 1: candidate sign-in (also takes the test passcode, if any) ──
+  const needsPasscode = Boolean(test.accessPasswordHash && !pwVerified);
+  if (
+    needsPasscode ||
+    (!isAttemptSubmitted && !instructionsOk && !loginConfirmed)
+  ) {
+    const signIn = async () => {
+      if (!needsPasscode) {
+        setLoginConfirmed(true);
+        return;
+      }
+      try {
+        setPwChecking(true);
+        const h = await sha256Base64(pwInput.trim());
+        if (h !== test.accessPasswordHash) {
+          setPwError("Wrong password. Try again.");
+          return;
+        }
+        localStorage.setItem(pwSessionKey, "1");
+        setPwVerified(true);
+        setLoginConfirmed(true);
+      } catch (e) {
+        console.error(e);
+        setPwError("Could not verify password. Please try again.");
+      } finally {
+        setPwChecking(false);
+      }
+    };
 
     return (
-      <div
-        className={cn("min-h-screen bg-slate-50 p-4 sm:p-6", tamilFriendlyFont)}
-      >
-        <div className="mx-auto w-full max-w-5xl">
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-            <div className="px-5 py-2 sm:px-8 sm:py-3 bg-white border-b border-slate-200">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <div className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 border border-indigo-100">
-                    Pre-test checklist
-                  </div>
-                  <h1 className="mt-1 text-lg sm:text-xl font-semibold tracking-tight text-slate-900 truncate">
-                    Instructions before you start
-                  </h1>
-                  <p className="mt-0.5 text-xs text-slate-600 max-w-2xl">
-                    Read the official CBT instructions and the platform
-                    guidelines. You can start the test only after you confirm
-                    you’ve read them.
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  className="border-slate-300"
-                  onClick={handleExit}
-                >
-                  Back
-                </Button>
+      <div className={cn("min-h-screen flex flex-col bg-white", CBT_FONT)}>
+        <CbtLogoBar />
+        <div className="bg-slate-600 px-4 py-3 text-white">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="text-xs">System Name :</div>
+              <div className="text-3xl font-semibold leading-tight text-yellow-300">
+                {cbtSystemName(`${uid}:${testId}`)}
               </div>
+              <p className="mt-1 text-xs text-slate-100">
+                Kindly contact the invigilator if there are any discrepancies in
+                the Name and Photograph displayed on the screen or if the
+                photograph is not yours
+              </p>
             </div>
-
-            <div className="px-5 py-5 sm:px-8 sm:py-7 space-y-5">
-              <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                <div className="max-h-[52vh] overflow-y-auto">
-                  <div className="p-4 sm:p-5 space-y-4">
-                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-slate-900">
-                            TNPSC CBT Instructions (Scanned)
-                          </div>
-                          <div className="text-xs text-slate-600 mt-0.5">
-                            Official instructions pages (Tamil + English)
-                          </div>
-                        </div>
-                        <Badge className="bg-indigo-600 text-white">
-                          Official
-                        </Badge>
-                      </div>
-                      <div className="mt-4 space-y-3">
-                        {instructionPages.map((src, idx) => (
-                          <div
-                            key={src}
-                            className="rounded-lg border border-slate-200 bg-white overflow-hidden"
-                          >
-                            <div className="px-3 py-2 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                              <span className="text-xs font-semibold text-slate-700">
-                                Page {idx + 1} / {instructionPages.length}
-                              </span>
-                            </div>
-                            <img
-                              src={src}
-                              alt={`TNPSC CBT instructions page ${idx + 1}`}
-                              className="w-full h-auto object-contain bg-white"
-                              loading="lazy"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-violet-100 bg-violet-50/40 p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-slate-900">
-                            Important Instructions (Our platform)
-                          </div>
-                          <div className="text-xs text-slate-600 mt-0.5">
-                            How to use Save/Mark properly
-                          </div>
-                        </div>
-                        <Badge className="bg-violet-600 text-white">
-                          Platform
-                        </Badge>
-                      </div>
-                      <pre
-                        className={cn(
-                          "mt-3 whitespace-pre-wrap text-sm leading-relaxed text-slate-900",
-                          tamilFriendlyFont,
-                        )}
-                      >
-                        {PLATFORM_INSTRUCTIONS_TEXT.trim()}
-                      </pre>
-                    </div>
-                  </div>
+            <div className="flex items-center gap-3 sm:text-right">
+              <div className="min-w-0">
+                <div className="text-xs">Candidate Name :</div>
+                <div className="text-3xl font-semibold leading-tight text-yellow-300 break-words">
+                  {candidateName}
+                </div>
+                <div className="text-xs">
+                  Subject :{" "}
+                  <span className="text-yellow-300">
+                    {test.subject || test.title}
+                  </span>
                 </div>
               </div>
-
-              {monitoringMode !== "off" && (
-                <MobileMonitorPanel
-                  link={monitor.link}
-                  session={monitor.session}
-                  required={monitoringRequired}
-                  error={monitor.error}
-                />
-              )}
-
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <label className="flex items-start gap-3 text-sm text-slate-700 select-none">
-                    <Checkbox
-                      checked={instructionsChecked}
-                      onCheckedChange={(v) =>
-                        setInstructionsChecked(v === true)
-                      }
-                    />
-                    <span>
-                      I have read and understood the instructions. I agree to
-                      follow them during the examination.
-                    </span>
-                  </label>
-
-                  <Button
-                    className="bg-indigo-600 hover:bg-indigo-700"
-                    disabled={
-                      !instructionsChecked ||
-                      (monitoringRequired && monitor.link !== "alive")
-                    }
-                    onClick={() => {
-                      localStorage.setItem(instructionsSessionKey, "1");
-                      setInstructionsOk(true);
-                    }}
-                  >
-                    {monitoringRequired && monitor.link !== "alive"
-                      ? "Connect your phone to continue"
-                      : "Continue to test"}
-                  </Button>
-                </div>
-                <div className="mt-3 text-xs text-slate-500">
-                  Tip: If you get disconnected, wait for the page to
-                  recover—avoid refresh during the exam.
-                </div>
-              </div>
+              <CandidatePhoto
+                photoURL={photoURL}
+                name={candidateName}
+                className="h-20 w-20 bg-white shrink-0"
+              />
             </div>
           </div>
         </div>
+
+        <div className="flex-1 flex items-start justify-center p-6 sm:pt-12">
+          <form
+            className="w-full max-w-sm overflow-hidden rounded border border-slate-300 bg-slate-100 shadow-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void signIn();
+            }}
+          >
+            <div className="border-b border-slate-300 bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">
+              Login
+            </div>
+            <div className="space-y-3 p-5">
+              <Input
+                readOnly
+                value={candidateIdLabel}
+                aria-label="Candidate ID"
+                className="bg-white"
+              />
+              {needsPasscode ? (
+                <>
+                  <Input
+                    type="password"
+                    autoFocus
+                    value={pwInput}
+                    onChange={(e) => {
+                      setPwInput(e.target.value);
+                      setPwError(null);
+                    }}
+                    placeholder="Test passcode"
+                    aria-label="Test passcode"
+                    className="bg-white"
+                  />
+                  {pwError ? (
+                    <div className="text-sm text-rose-600">{pwError}</div>
+                  ) : (
+                    <div className="text-xs text-slate-500">
+                      This test is password protected. Ask your admin / trainer
+                      for the passcode.
+                    </div>
+                  )}
+                </>
+              ) : null}
+              <Button
+                type="submit"
+                className="w-full bg-sky-500 hover:bg-sky-600 text-white"
+                disabled={pwChecking || (needsPasscode && !pwInput.trim())}
+              >
+                {pwChecking ? "Checking..." : "Sign In"}
+              </Button>
+              <button
+                type="button"
+                className="block mx-auto text-xs text-slate-500 underline"
+                onClick={handleExit}
+              >
+                Back to tests
+              </button>
+            </div>
+          </form>
+        </div>
+        <CbtFooter />
+      </div>
+    );
+  }
+
+  // ── Screens 2 & 3: instructions, then declaration ──
+  if (!instructionsOk && !isAttemptSubmitted) {
+    const phoneBlocking = monitoringRequired && monitor.link !== "alive";
+    const canBegin = instructionsChecked && !phoneBlocking;
+    const pageTitle =
+      instructionPage === 1 ? "Instructions" : "Other Important Instructions";
+
+    return (
+      <div
+        className={cn("h-[100dvh] flex flex-col bg-white", CBT_FONT)}
+      >
+        <CbtLogoBar />
+        <div className="flex-1 min-h-0 p-2">
+          <div className="flex h-full min-h-0 border-2 border-slate-800">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="shrink-0 bg-sky-200 px-3 py-1.5 text-sm font-bold text-slate-700">
+                {pageTitle}
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+                {instructionPage === 1 ? (
+                  <>
+                    <div className="space-y-3">
+                      {INSTRUCTION_PAGES.map((src, idx) => (
+                        <img
+                          key={src}
+                          src={src}
+                          alt={`CBT instructions page ${idx + 1}`}
+                          className="w-full h-auto object-contain bg-white border border-slate-200"
+                          loading="lazy"
+                        />
+                      ))}
+                    </div>
+                    <pre
+                      className={cn(
+                        "whitespace-pre-wrap text-sm leading-relaxed text-slate-900",
+                        CBT_FONT,
+                      )}
+                    >
+                      {PLATFORM_INSTRUCTIONS_TEXT.trim()}
+                    </pre>
+                  </>
+                ) : (
+                  <>
+                    {test.instructions?.trim() ? (
+                      <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-900">
+                        {test.instructions.trim()}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-slate-700">
+                        There are no additional instructions for this test.
+                      </p>
+                    )}
+
+                    {monitoringMode !== "off" && (
+                      <MobileMonitorPanel
+                        link={monitor.link}
+                        session={monitor.session}
+                        required={monitoringRequired}
+                        error={monitor.error}
+                      />
+                    )}
+
+                    <label className="flex items-start gap-3 border-t border-slate-200 pt-4 text-xs leading-relaxed text-slate-800 select-none">
+                      <Checkbox
+                        className="mt-0.5"
+                        checked={instructionsChecked}
+                        onCheckedChange={(v) =>
+                          setInstructionsChecked(v === true)
+                        }
+                      />
+                      <span>{CBT_DECLARATION_TEXT}</span>
+                    </label>
+                  </>
+                )}
+              </div>
+
+              <div className="shrink-0 flex items-center justify-between gap-2 border-t border-slate-300 bg-white px-3 py-2">
+                {instructionPage === 1 ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="border-slate-300"
+                      onClick={handleExit}
+                    >
+                      Back to tests
+                    </Button>
+                    <Button
+                      className="bg-sky-600 hover:bg-sky-700 text-white"
+                      onClick={() => setInstructionPage(2)}
+                    >
+                      Next &gt;
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      className="border-slate-300"
+                      onClick={() => setInstructionPage(1)}
+                    >
+                      &lt; Previous
+                    </Button>
+                    <Button
+                      className="bg-sky-600 hover:bg-sky-700 text-white"
+                      disabled={!canBegin}
+                      onClick={() => {
+                        localStorage.setItem(instructionsSessionKey, "1");
+                        setInstructionsOk(true);
+                      }}
+                    >
+                      {phoneBlocking
+                        ? "Connect your phone to continue"
+                        : "I am ready to begin"}
+                    </Button>
+                    <span className="w-[88px] hidden sm:block" aria-hidden />
+                  </>
+                )}
+              </div>
+            </div>
+            <CandidateSidebar photoURL={photoURL} name={candidateName} />
+          </div>
+        </div>
+        <CbtFooter />
       </div>
     );
   }
@@ -1726,12 +1763,32 @@ export default function TakeExam({
     );
   }
 
-  const batchLabel = formatExamBatchLabel(test, batches);
-  const durationLabel = formatTimeLeft((test.durationMinutes || 0) * 60);
+  // ── Screen 4: the exam ──
+  const sections = getCbtSections(test, questions);
+  const activeSectionId = currentQuestion
+    ? cbtSectionIdOf(test, currentQuestion)
+    : sections[0]?.id;
+  const activeSection =
+    sections.find((s) => s.id === activeSectionId) ?? sections[0];
+  const sectionItems = questions
+    .map((q, idx) => ({ q, idx }))
+    .filter(({ q }) => cbtSectionIdOf(test, q) === activeSectionId);
+  const legendCounts = {
+    answered: 0,
+    not_answered: 0,
+    not_visited: 0,
+    marked_for_review: 0,
+    answered_marked: 0,
+  };
+  for (const { q } of sectionItems) legendCounts[paletteStatus[q.id] ?? "not_visited"]++;
+
   const timerUrgent = timeLeftSeconds <= 60 && !isAttemptSubmitted;
+  const timeLeftLabel = isAttemptSubmitted
+    ? "0:00"
+    : `${Math.floor(timeLeftSeconds / 60)}:${String(timeLeftSeconds % 60).padStart(2, "0")}`;
 
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden bg-gradient-to-b from-slate-100 to-slate-50">
+    <div className={cn("h-[100dvh] flex flex-col overflow-hidden bg-white", CBT_FONT)}>
       {/* LIVE PROCTOR ANNOUNCEMENT TICKER BANNER */}
       {liveSession?.announcement ? (
         <div className="bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 px-4 py-2 text-slate-950 shadow-md flex items-center justify-between text-xs sm:text-sm font-semibold border-b border-amber-600/30 animate-pulse">
@@ -1748,120 +1805,45 @@ export default function TakeExam({
         </div>
       ) : null}
 
-      <div className="shrink-0 px-3 pt-2 md:px-5 md:pt-3">
-        <header className="rounded-xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
-          <div
-            className="h-0.5 bg-gradient-to-r from-indigo-600 via-violet-500 to-indigo-500"
-            aria-hidden
-          />
-          <div className="px-3 py-2 sm:px-4 sm:py-2.5">
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="shrink-0">
-                <img
-                  src={bannerImage}
-                  alt="Karthikeyan Analysis"
-                  className="block h-8 w-auto max-w-[150px] sm:max-w-[190px] object-contain object-left"
-                />
-              </div>
-              <div
-                className="hidden sm:block w-px h-8 bg-slate-200 shrink-0"
-                aria-hidden
-              />
-              <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate max-w-[120px] sm:max-w-none">
-                  {test.title}
-                </h1>
-                <Badge
-                  variant="outline"
-                  className="text-[10px] px-1.5 py-0 h-5 font-medium border-slate-300 bg-white"
-                >
-                  {test.subject}
-                </Badge>
-                {isAttemptSubmitted ? (
-                  <Badge className="text-[10px] px-1.5 py-0 h-5 bg-emerald-100 text-emerald-800">
-                    Submitted
-                  </Badge>
-                ) : (
-                  <Badge className="text-[10px] px-1.5 py-0 h-5 bg-indigo-100 text-indigo-800">
-                    In progress
-                  </Badge>
-                )}
-                <div className="hidden lg:flex items-center gap-1 w-full xl:w-auto">
-                  <ExamMetaStat
-                    icon={Layers}
-                    label="Batch"
-                    value={batchLabel}
-                    wide
-                    compact
-                  />
-                  <ExamMetaStat
-                    icon={FileQuestion}
-                    label="Questions"
-                    value={String(questions.length)}
-                    compact
-                    emphasized
-                  />
-                  <ExamMetaStat
-                    icon={Award}
-                    label="Total marks"
-                    value={String(test.totalMarks)}
-                    compact
-                    emphasized
-                  />
-                  <ExamMetaStat
-                    icon={Timer}
-                    label="Duration"
-                    value={durationLabel}
-                    compact
-                    emphasized
-                  />
-                </div>
-              </div>
-              <div
-                className={cn(
-                  "shrink-0 flex items-center gap-1.5 rounded-md border px-2 py-1",
-                  timerUrgent
-                    ? "bg-red-50 border-red-300"
-                    : "bg-white border-slate-200",
-                )}
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                <Clock
-                  className={cn(
-                    "w-3.5 h-3.5 shrink-0",
-                    timerUrgent ? "text-red-600" : "text-slate-500",
-                  )}
-                />
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                  Left
-                </span>
-                <span
-                  className={cn(
-                    "text-base sm:text-lg font-black tabular-nums tracking-tight leading-none",
-                    timerUrgent ? "text-red-700" : "text-slate-900",
-                  )}
-                >
-                  {isAttemptSubmitted
-                    ? "00:00"
-                    : formatTimeLeft(timeLeftSeconds)}
-                </span>
-              </div>
-            </div>
-          </div>
-        </header>
+      <CbtLogoBar />
+
+      {/* Test title strip */}
+      <div className="shrink-0 flex items-center justify-between gap-3 bg-slate-700 px-3 py-1 text-xs text-white">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="truncate font-medium text-yellow-300">
+            {test.title}
+          </span>
+          {isAttemptSubmitted ? (
+            <Badge className="h-4 bg-emerald-100 px-1.5 py-0 text-[10px] text-emerald-800">
+              Submitted
+            </Badge>
+          ) : null}
+          <span className="hidden md:inline text-slate-200">
+            {questions.length} Questions · {test.totalMarks} Marks ·{" "}
+            {test.durationMinutes} Min
+          </span>
+        </div>
+        <button
+          type="button"
+          className="flex shrink-0 items-center gap-1 font-semibold hover:underline"
+          onClick={() => setShowInstructionsDialog(true)}
+        >
+          <Info className="h-4 w-4 text-sky-400" />
+          Instructions
+        </button>
       </div>
 
-      <div className="flex-1 min-h-0 px-3 pb-3 md:px-5 md:pb-4 pt-3">
-        <div className="h-full grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-3 md:gap-4 min-h-0">
-          <Card className="relative min-h-0 flex flex-col overflow-hidden shadow-md border-slate-200/90">
+      <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+        <div className="lg:h-full grid grid-cols-1 lg:grid-cols-[1fr_320px]">
+          {/* ── Question area ── */}
+          <section className="relative flex min-h-[80vh] lg:min-h-0 flex-col">
             {submitting && (
               <div
                 className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/95 backdrop-blur-sm p-4 text-center"
                 role="status"
                 aria-live="polite"
               >
-                <Loader2 className="h-10 w-10 animate-spin text-indigo-600 mb-3" />
+                <Loader2 className="h-10 w-10 animate-spin text-sky-600 mb-3" />
                 <h3 className="text-lg font-bold text-slate-900">
                   Submitting your test...
                 </h3>
@@ -1870,468 +1852,440 @@ export default function TakeExam({
                 </p>
               </div>
             )}
-            <CardContent className="p-0 flex flex-col min-h-0 flex-1">
-              <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Badge className="bg-slate-900 text-white hover:bg-slate-900 px-2.5">
-                    Q{currentIndex + 1}
-                  </Badge>
-                  <span className="text-sm text-slate-600">
-                    Mark:{" "}
-                    <span className="font-semibold text-slate-900">
-                      {currentQuestion?.marks ?? 0}
-                    </span>
-                  </span>
-                  {currentQuestion &&
-                    markedForReview.includes(currentQuestion.id) && (
-                      <Badge className="bg-violet-100 text-violet-800 border border-violet-200/80">
-                        Marked
-                      </Badge>
-                    )}
-                </div>
-                <span className="text-xs text-slate-500 hidden sm:inline">
-                  Scroll to view full question
-                </span>
-              </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-smooth">
-                <div className="p-4 flex flex-col gap-4">
-                  {currentQuestion?.imageUrl ? (
-                    <ExamQuestionImageFrame
-                      src={currentQuestion.imageUrl}
-                      alt={`Question ${currentIndex + 1} figure`}
-                      questionNo={
-                        currentQuestion.questionNo ?? currentIndex + 1
-                      }
-                      display="full"
-                    />
-                  ) : null}
-
-                  {currentQuestion?.text?.trim() ? (
-                    <div className="text-slate-900 text-base leading-relaxed whitespace-pre-wrap">
-                      {currentQuestion.text}
-                    </div>
-                  ) : null}
-
-                  <div
-                    className="border-t border-slate-100 pt-3 flex flex-col gap-1"
-                    role="radiogroup"
-                    aria-label="Answer choices"
-                  >
-                    {currentQuestion?.options?.slice(0, 5).map((opt, idx) => {
-                      const selected = answers[currentQuestion.id] === idx;
-                      const correctIndex = correctIndexById.get(
-                        currentQuestion.id,
-                      );
-                      const showCorrect = showAnswers && correctIndex != null;
-                      const isCorrect = showCorrect && correctIndex === idx;
-                      const isWrongSelected =
-                        showCorrect && selected && correctIndex !== idx;
-                      const letter = String.fromCharCode(65 + idx);
-                      const label = (opt || "").trim() || letter;
-                      const isLetterOnly = label.toUpperCase() === letter;
-                      const radioFilled =
-                        selected || isCorrect || isWrongSelected;
-
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          title={label}
-                          className={cn(
-                            "w-full text-left py-2 px-2 sm:px-3 flex items-center gap-3 rounded-lg border transition-colors",
-                            "hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1",
-                            !showCorrect && !selected && "border-transparent",
-                            selected &&
-                              !showCorrect &&
-                              "border-indigo-200 bg-indigo-50/80",
-                            isCorrect && "border-emerald-300 bg-emerald-50/80",
-                            isWrongSelected && "border-red-300 bg-red-50/80",
-                            !radioFilled && !showCorrect && "border-slate-100",
-                          )}
-                          onClick={() => handleSelect(idx)}
-                          disabled={!isAttemptActive}
-                        >
-                          <span
-                            className={cn(
-                              "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 bg-white transition-colors",
-                              isCorrect && "border-emerald-600",
-                              isWrongSelected && "border-red-600",
-                              selected && !showCorrect && "border-indigo-600",
-                              !radioFilled && "border-slate-400",
-                            )}
-                            aria-hidden
-                          >
-                            {radioFilled ? (
-                              <span
-                                className={cn(
-                                  "h-2.5 w-2.5 rounded-full",
-                                  isCorrect && "bg-emerald-600",
-                                  isWrongSelected && "bg-red-600",
-                                  selected && !showCorrect && "bg-indigo-600",
-                                )}
-                              />
-                            ) : null}
-                          </span>
-                          <span
-                            className={cn(
-                              "text-base font-bold shrink-0 tabular-nums",
-                              selected && !showCorrect && "text-indigo-700",
-                              isCorrect && "text-emerald-700",
-                              isWrongSelected && "text-red-700",
-                              !radioFilled && "text-slate-700",
-                            )}
-                          >
-                            {letter}.
-                          </span>
-                          <span
-                            className={cn(
-                              "text-base leading-snug min-w-0 flex-1",
-                              selected &&
-                                !showCorrect &&
-                                "font-medium text-indigo-900",
-                              isCorrect && "font-medium text-emerald-900",
-                              isWrongSelected && "font-medium text-red-900",
-                              !radioFilled && "text-slate-900",
-                              isLetterOnly && "sr-only",
-                            )}
-                          >
-                            {label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {isAttemptSubmitted && score && (
-                    <div className="mt-6">
-                      <Alert className="border-emerald-200 bg-emerald-50">
-                        <AlertTitle className="text-emerald-900">
-                          Result
-                        </AlertTitle>
-                        <AlertDescription className="text-emerald-800">
-                          Score:{" "}
-                          <span className="font-semibold">{score.score}</span> /{" "}
-                          <span className="font-semibold">
-                            {score.maxScore}
-                          </span>
-                          {attemptSubmittedAtIso ? (
-                            <span className="block mt-1 text-xs text-emerald-700">
-                              Submitted at:{" "}
-                              {new Date(attemptSubmittedAtIso).toLocaleString()}
-                            </span>
-                          ) : null}
-                        </AlertDescription>
-                      </Alert>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="shrink-0 border-t border-slate-200 px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button
-                    variant={isCurrentMarkedForReview ? "default" : "outline"}
-                    size="sm"
-                    className={cn(
-                      isCurrentMarkedForReview &&
-                        "bg-violet-600 hover:bg-violet-700 text-white border-violet-600",
-                    )}
+            <div className="shrink-0 px-3 pt-2">
+              <span className="inline-flex items-center gap-1.5 rounded-t bg-sky-600 px-3 py-1 text-xs font-semibold text-white">
+                Group 1
+                <Info className="h-3.5 w-3.5" />
+              </span>
+            </div>
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-1 text-xs">
+              <span className="font-semibold text-slate-700">Sections</span>
+              <span
+                className={cn(
+                  "font-bold tabular-nums",
+                  timerUrgent ? "text-red-600" : "text-slate-800",
+                )}
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                Time Left : {timeLeftLabel}
+              </span>
+            </div>
+            <div className="shrink-0 flex flex-wrap gap-1 px-3 py-1.5 border-b border-slate-200">
+              {sections.map((s) => {
+                const active = s.id === activeSectionId;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
                     onClick={() => {
-                      toggleMarkForReview();
-                      if (currentIndex < questions.length - 1) goNext();
+                      const first = questions.findIndex(
+                        (q) => cbtSectionIdOf(test, q) === s.id,
+                      );
+                      if (first >= 0) goToQuestion(first);
                     }}
-                    disabled={!isAttemptActive}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-t px-3 py-1 text-xs font-semibold",
+                      active
+                        ? "bg-sky-600 text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200",
+                    )}
                   >
-                    <Flag
-                      className={cn(
-                        "w-4 h-4 mr-2",
-                        isCurrentMarkedForReview && "fill-current",
-                      )}
-                    />
-                    {isCurrentMarkedForReview
-                      ? currentIndex === questions.length - 1
-                        ? "Unmark"
-                        : "Unmark & Next"
-                      : currentIndex === questions.length - 1
-                        ? "Mark for Review"
-                        : "Mark for Review & Next"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClear}
-                    disabled={!isAttemptActive}
-                  >
-                    Clear Response
-                  </Button>
+                    {s.name}
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="shrink-0 flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5">
+              <h2 className="text-sm font-bold text-slate-900">
+                Question No. {currentIndex + 1}
+              </h2>
+              <span className="text-xs text-slate-600">
+                Marks:{" "}
+                <span className="font-semibold text-slate-900">
+                  {currentQuestion?.marks ?? 0}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-smooth">
+              <div className="p-4 flex flex-col gap-4">
+                {currentQuestion?.imageUrl ? (
+                  <ExamQuestionImageFrame
+                    src={currentQuestion.imageUrl}
+                    alt={`Question ${currentIndex + 1} figure`}
+                    questionNo={currentQuestion.questionNo ?? currentIndex + 1}
+                    display="full"
+                    zoomable
+                  />
+                ) : null}
+
+                {currentQuestion?.text?.trim() ? (
+                  <div className="text-slate-900 text-base leading-relaxed whitespace-pre-wrap">
+                    {currentQuestion.text}
+                  </div>
+                ) : null}
+
+                <div
+                  className="flex flex-col gap-1"
+                  role="radiogroup"
+                  aria-label="Answer choices"
+                >
+                  {currentQuestion?.options?.slice(0, 5).map((opt, idx) => {
+                    const selected = answers[currentQuestion.id] === idx;
+                    const correctIndex = correctIndexById.get(
+                      currentQuestion.id,
+                    );
+                    const showCorrect = showAnswers && correctIndex != null;
+                    const isCorrect = showCorrect && correctIndex === idx;
+                    const isWrongSelected =
+                      showCorrect && selected && correctIndex !== idx;
+                    const letter = String.fromCharCode(65 + idx);
+                    const label = (opt || "").trim() || letter;
+                    const isLetterOnly = label.toUpperCase() === letter;
+                    const radioFilled =
+                      selected || isCorrect || isWrongSelected;
+
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        title={label}
+                        className={cn(
+                          "w-full text-left py-2 px-2 sm:px-3 flex items-center gap-3 rounded border border-transparent transition-colors",
+                          "hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400",
+                          selected && !showCorrect && "border-sky-200 bg-sky-50",
+                          isCorrect && "border-emerald-300 bg-emerald-50/80",
+                          isWrongSelected && "border-red-300 bg-red-50/80",
+                        )}
+                        onClick={() => handleSelect(idx)}
+                        disabled={!isAttemptActive}
+                      >
+                        <span
+                          className={cn(
+                            "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border bg-white",
+                            isCorrect && "border-emerald-600",
+                            isWrongSelected && "border-red-600",
+                            selected && !showCorrect && "border-sky-600",
+                            !radioFilled && "border-slate-500",
+                          )}
+                          aria-hidden
+                        >
+                          {radioFilled ? (
+                            <span
+                              className={cn(
+                                "h-2 w-2 rounded-full",
+                                isCorrect && "bg-emerald-600",
+                                isWrongSelected && "bg-red-600",
+                                selected && !showCorrect && "bg-sky-600",
+                              )}
+                            />
+                          ) : null}
+                        </span>
+                        <span className="text-base font-semibold shrink-0 tabular-nums text-slate-700">
+                          {letter}.
+                        </span>
+                        <span
+                          className={cn(
+                            "text-base leading-snug min-w-0 flex-1 text-slate-900",
+                            isLetterOnly && "sr-only",
+                          )}
+                        >
+                          {label}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap sm:justify-end">
-                  {currentIndex < questions.length - 1 ? (
-                    <Button
-                      size="sm"
-                      className="bg-blue-600 hover:bg-blue-700"
-                      onClick={() => {
-                        // Save in the background; don't make the student wait on the network.
-                        void handleManualSave();
-                        goNext();
-                      }}
-                      disabled={!isAttemptActive || submitting}
-                    >
-                      {saving ? (
-                        <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                      ) : (
-                        <Save className="w-4 h-4 mr-2" />
-                      )}
-                      Save &amp; Next
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      className="bg-blue-600 hover:bg-blue-700"
-                      onClick={() => {
-                        void handleManualSave();
-                      }}
-                      disabled={!isAttemptActive || submitting}
-                    >
-                      {saving ? (
-                        <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                      ) : (
-                        <Save className="w-4 h-4 mr-2" />
-                      )}
-                      Save
-                    </Button>
+                {isAttemptSubmitted && score && (
+                  <div className="mt-6">
+                    <Alert className="border-emerald-200 bg-emerald-50">
+                      <AlertTitle className="text-emerald-900">
+                        Result
+                      </AlertTitle>
+                      <AlertDescription className="text-emerald-800">
+                        Score:{" "}
+                        <span className="font-semibold">{score.score}</span> /{" "}
+                        <span className="font-semibold">{score.maxScore}</span>
+                        {attemptSubmittedAtIso ? (
+                          <span className="block mt-1 text-xs text-emerald-700">
+                            Submitted at:{" "}
+                            {new Date(attemptSubmittedAtIso).toLocaleString()}
+                          </span>
+                        ) : null}
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 border-t border-slate-300 bg-slate-50 px-3 py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={cn(
+                    "bg-white",
+                    isCurrentMarkedForReview &&
+                      "border-violet-600 bg-violet-600 text-white hover:bg-violet-700 hover:text-white",
                   )}
+                  onClick={() => {
+                    toggleMarkForReview();
+                    if (currentIndex < questions.length - 1) goNext();
+                  }}
+                  disabled={!isAttemptActive}
+                >
+                  <Flag
+                    className={cn(
+                      "w-4 h-4 mr-2",
+                      isCurrentMarkedForReview && "fill-current",
+                    )}
+                  />
+                  {isCurrentMarkedForReview
+                    ? currentIndex === questions.length - 1
+                      ? "Unmark"
+                      : "Unmark & Next"
+                    : currentIndex === questions.length - 1
+                      ? "Mark for Review"
+                      : "Mark for Review & Next"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="bg-white"
+                  onClick={handleClear}
+                  disabled={!isAttemptActive}
+                >
+                  Clear Response
+                </Button>
+              </div>
+
+              <div className="flex items-center gap-2 sm:justify-end">
+                <Button
+                  size="sm"
+                  className="bg-sky-700 hover:bg-sky-800 text-white"
+                  onClick={() => {
+                    // Save in the background; don't make the student wait on the network.
+                    void handleManualSave();
+                    if (currentIndex < questions.length - 1) goNext();
+                  }}
+                  disabled={!isAttemptActive || submitting}
+                >
+                  {saving ? (
+                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                  ) : (
+                    <Save className="w-4 h-4 mr-2" />
+                  )}
+                  {currentIndex < questions.length - 1 ? "Save & Next" : "Save"}
+                </Button>
+              </div>
+            </div>
+          </section>
+
+          {/* ── Right panel: candidate, legend, palette ── */}
+          <aside className="flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l border-slate-300 bg-white lg:overflow-y-auto">
+            <div className="shrink-0 flex items-center gap-3 border-b border-slate-200 p-3">
+              <CandidatePhoto
+                photoURL={photoURL}
+                name={candidateName}
+                className="h-16 w-14 shrink-0"
+              />
+              <div className="min-w-0">
+                <div
+                  className="truncate text-sm font-bold text-slate-900"
+                  title={candidateName}
+                >
+                  {candidateName}
+                </div>
+                {candidateIdLabel ? (
+                  <div className="truncate text-xs text-slate-500">
+                    {candidateIdLabel}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            {/* STUDENT LIVE PROCTORING CAMERA FEED WIDGET */}
+            {liveSession && (
+              <div className="shrink-0 m-3 mb-0 rounded-xl border border-slate-800 bg-slate-950 p-2.5 shadow-md space-y-2 text-white">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-wide uppercase text-emerald-400">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+                    LIVE PROCTORING ACTIVE
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="text-[9px] text-slate-300 border-slate-700 bg-slate-900"
+                  >
+                    WEBCAM
+                  </Badge>
+                </div>
+                <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center">
+                  <ParticipantVideoTile
+                    presence={{
+                      id: myPresence?.uid || user?.id || "local",
+                      name: myPresence?.name || user?.name || "Student",
+                      role: "student",
+                      sessionId: liveSession?.id || "",
+                      updatedAt: new Date().toISOString(),
+                    }}
+                    partyTracks={partyTracks || (undefined as any)}
+                    isLocal={true}
+                    localVideoTrack$={camera.broadcastTrack$}
+                  />
                 </div>
               </div>
-            </CardContent>
-          </Card>
+            )}
 
-          <Card className="min-h-0 flex flex-col overflow-hidden">
-            <CardContent className="p-4 flex flex-col min-h-0 flex-1 overflow-y-auto max-h-[calc(100vh-120px)] space-y-3 scroll-smooth">
-              {/* ELEMENT 1: STUDENT LIVE PROCTORING CAMERA FEED WIDGET */}
-              {liveSession && (
-                <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-950 p-2.5 shadow-md space-y-2 text-white">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-wide uppercase text-emerald-400">
-                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-                      LIVE PROCTORING ACTIVE
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className="text-[9px] text-slate-300 border-slate-700 bg-slate-900"
-                    >
-                      WEBCAM
-                    </Badge>
-                  </div>
-                  <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center">
-                    <ParticipantVideoTile
-                      presence={{
-                        id: myPresence?.uid || user?.id || "local",
-                        name: myPresence?.name || user?.name || "Student",
-                        role: "student",
-                        sessionId: liveSession?.id || "",
-                        updatedAt: new Date().toISOString(),
-                      }}
-                      partyTracks={partyTracks || (undefined as any)}
-                      isLocal={true}
-                      localVideoTrack$={camera.broadcastTrack$}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* ELEMENT 2: ADMIN LIVE VIDEO STREAM & INSTRUCTOR BROADCAST TILE */}
-              {liveSession?.proctoringSettings?.enableAdminVideo && (
-                <div className="shrink-0 rounded-xl border border-indigo-900/80 bg-slate-950 p-2.5 shadow-md space-y-2 text-white">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-wide uppercase text-indigo-300">
-                      <Video className="h-3.5 w-3.5 text-indigo-400" />
-                      INSTRUCTOR STREAM
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminStream(!showAdminStream)}
-                      className="text-[10px] text-indigo-300 underline font-medium hover:text-white"
-                    >
-                      {showAdminStream ? "Hide Stream" : "Show Stream"}
-                    </button>
-                  </div>
-
-                  {showAdminStream && (
-                    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-indigo-950/60 border border-indigo-900/50 flex items-center justify-center">
-                      {proctorPresence ? (
-                        <ParticipantVideoTile
-                          presence={{
-                            id: proctorPresence.uid || proctorPresence.id,
-                            name: proctorPresence.name,
-                            role:
-                              proctorPresence.role === "cohost"
-                                ? "co-host"
-                                : proctorPresence.role === "admin"
-                                  ? "host"
-                                  : "student",
-                            sessionId: liveSession?.id || "",
-                            updatedAt:
-                              proctorPresence.updatedAt ||
-                              new Date().toISOString(),
-                            videoTrack: (proctorPresence as any).videoTrack,
-                            audioTrack: (proctorPresence as any).audioTrack,
-                          }}
-                          partyTracks={partyTracks || (undefined as any)}
-                          isLocal={false}
-                        />
-                      ) : (
-                        <div className="text-center p-2">
-                          <Video className="h-6 w-6 text-indigo-400 mx-auto mb-1 animate-pulse" />
-                          <p className="text-[11px] font-semibold text-indigo-200">
-                            {liveSession.coHostName ||
-                              liveSession.adminName ||
-                              "Proctor / Instructor"}
-                          </p>
-                          <p className="text-[9px] text-indigo-300/80">
-                            Live Video Broadcast Active
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="shrink-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs uppercase tracking-wide text-slate-500">
-                      Candidate
-                    </div>
-                    <div
-                      className="mt-1 text-sm font-semibold text-slate-900 truncate"
-                      title={user.name}
-                    >
-                      {user.name || "Student"}
-                    </div>
-                    <div className="text-xs text-slate-600 mt-0.5">
-                      {user.studentId ||
-                        user.studentRecordId ||
-                        "ID not available"}
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-slate-600">
-                      <div className="rounded-md border border-slate-200 bg-white px-2 py-1">
-                        Answered:{" "}
-                        <span className="font-semibold text-slate-900">
-                          {answeredCount}
-                        </span>
-                      </div>
-                      <div className="rounded-md border border-slate-200 bg-white px-2 py-1">
-                        Marked:{" "}
-                        <span className="font-semibold text-slate-900">
-                          {reviewCount}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div
-                    className="relative w-[84px] h-[108px] rounded-sm border-[3px] border-slate-800 bg-white flex items-center justify-center overflow-hidden shadow-sm shrink-0"
-                    title="Student photo"
+            {/* ADMIN LIVE VIDEO STREAM & INSTRUCTOR BROADCAST TILE */}
+            {liveSession?.proctoringSettings?.enableAdminVideo && (
+              <div className="shrink-0 m-3 mb-0 rounded-xl border border-indigo-900/80 bg-slate-950 p-2.5 shadow-md space-y-2 text-white">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-wide uppercase text-indigo-300">
+                    <Video className="h-3.5 w-3.5 text-indigo-400" />
+                    INSTRUCTOR STREAM
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminStream(!showAdminStream)}
+                    className="text-[10px] text-indigo-300 underline font-medium hover:text-white"
                   >
-                    {photoURL ? (
-                      <StudentPhotoImage
-                        photoURL={photoURL}
-                        imgClassName="max-w-full max-h-full w-full h-full object-contain object-center"
-                        fallback={
-                          <span className="text-sm font-bold text-indigo-700 tabular-nums px-1 text-center select-none">
-                            {initialsFromName(user.name || "Student")}
-                          </span>
-                        }
+                    {showAdminStream ? "Hide Stream" : "Show Stream"}
+                  </button>
+                </div>
+
+                {showAdminStream && (
+                  <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-indigo-950/60 border border-indigo-900/50 flex items-center justify-center">
+                    {proctorPresence ? (
+                      <ParticipantVideoTile
+                        presence={{
+                          id: proctorPresence.uid || proctorPresence.id,
+                          name: proctorPresence.name,
+                          role:
+                            proctorPresence.role === "cohost"
+                              ? "co-host"
+                              : proctorPresence.role === "admin"
+                                ? "host"
+                                : "student",
+                          sessionId: liveSession?.id || "",
+                          updatedAt:
+                            proctorPresence.updatedAt ||
+                            new Date().toISOString(),
+                          videoTrack: (proctorPresence as any).videoTrack,
+                          audioTrack: (proctorPresence as any).audioTrack,
+                        }}
+                        partyTracks={partyTracks || (undefined as any)}
+                        isLocal={false}
                       />
                     ) : (
-                      <span className="text-sm font-bold text-indigo-700 tabular-nums px-1 text-center select-none">
-                        {initialsFromName(user.name || "Student")}
-                      </span>
+                      <div className="text-center p-2">
+                        <Video className="h-6 w-6 text-indigo-400 mx-auto mb-1 animate-pulse" />
+                        <p className="text-[11px] font-semibold text-indigo-200">
+                          {liveSession.coHostName ||
+                            liveSession.adminName ||
+                            "Proctor / Instructor"}
+                        </p>
+                        <p className="text-[9px] text-indigo-300/80">
+                          Live Video Broadcast Active
+                        </p>
+                      </div>
                     )}
                   </div>
-                </div>
+                )}
               </div>
+            )}
 
-              <div className="mt-4 flex shrink-0 items-center justify-between">
-                <div className="text-sm font-semibold text-slate-900">
-                  Question Palette
-                </div>
-                <div className="text-xs text-slate-500">
-                  {answeredCount}/{questions.length} answered
-                </div>
+            {/* Legend with live counts for the open section */}
+            <div className="shrink-0 grid grid-cols-2 gap-x-2 gap-y-2 p-3 text-[11px] text-slate-700">
+              <div className="flex items-center gap-2">
+                <PaletteShape size="sm" status="answered" label={legendCounts.answered} />
+                Answered
               </div>
+              <div className="flex items-center gap-2">
+                <PaletteShape size="sm" status="not_answered" label={legendCounts.not_answered} />
+                Not Answered
+              </div>
+              <div className="flex items-center gap-2">
+                <PaletteShape size="sm" status="not_visited" label={legendCounts.not_visited} />
+                Not Visited
+              </div>
+              <div className="flex items-center gap-2">
+                <PaletteShape size="sm" status="marked_for_review" label={legendCounts.marked_for_review} />
+                Marked for Review
+              </div>
+              <div className="col-span-2 flex items-center gap-2">
+                <PaletteShape size="sm" status="answered_marked" label={legendCounts.answered_marked} />
+                <span>
+                  Answered &amp; Marked for Review (will also be evaluated)
+                </span>
+              </div>
+            </div>
 
-              <div
-                className="mt-2 min-h-[140px] max-h-[360px] flex-1 overflow-y-auto overscroll-contain scroll-smooth rounded-lg border border-slate-200/80 bg-slate-50/50 p-2 pr-1"
-                aria-label="Question navigation"
-              >
-                <div className="grid grid-cols-6 gap-2">
-                  {questions.map((q, idx) => renderPaletteButton(q, idx))}
-                </div>
+            <div className="shrink-0 bg-sky-700 px-3 py-1.5 text-sm font-bold text-white">
+              {activeSection?.name}
+            </div>
+            <div className="shrink-0 px-3 pt-2 text-xs font-bold text-slate-700">
+              Choose a Question
+            </div>
+            <div
+              className="flex-1 min-h-[120px] overflow-y-auto overscroll-contain p-3"
+              aria-label="Question navigation"
+            >
+              <div className="grid grid-cols-4 gap-2.5 justify-items-center">
+                {sectionItems.map(({ q, idx }) => (
+                  <PaletteShape
+                    key={q.id}
+                    status={paletteStatus[q.id] ?? "not_visited"}
+                    label={idx + 1}
+                    current={idx === currentIndex}
+                    onClick={() => goToQuestion(idx)}
+                    title={`Question ${idx + 1}`}
+                  />
+                ))}
               </div>
-
-              <div className="mt-3 shrink-0 grid grid-cols-2 gap-2 text-xs">
-                <LegendChip color="bg-emerald-600" label="Answered" />
-                <LegendChip color="bg-red-600" label="Not Answered" />
-                <LegendChip color="bg-violet-600" label="Marked for Review" />
-                <LegendChip
-                  color="bg-slate-100 border border-slate-300"
-                  label="Not Visited"
-                />
-              </div>
-              <div className="mt-2 shrink-0">
-                <LegendChip
-                  color="bg-violet-600"
-                  markerColor="bg-emerald-500"
-                  label="Answered & Marked for Review"
-                />
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                  Answered &amp; Marked for Review will be considered for
-                  evaluation.
-                </p>
-              </div>
-
-              <div className="mt-3 shrink-0 border-t border-slate-200 pt-3 space-y-2 text-xs text-slate-600">
-                <div className="flex items-center justify-between">
-                  <span>Counted for evaluation</span>
-                  <span className="font-semibold text-slate-900">
-                    {answeredCount}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Marked without answer</span>
-                  <span className="font-semibold text-slate-900">
-                    {markedWithoutAnswerCount}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Not visited (approx)</span>
-                  <span className="font-semibold text-slate-900">
-                    {notVisitedCount}
-                  </span>
-                </div>
-              </div>
-
-              <div className="shrink-0 pt-3">
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
-                  Answered questions, including answered and marked for review,
-                  will be considered for evaluation. Marked for review without
-                  an answer will not be counted.
-                </div>
-                <div className="mt-2 text-[11px] text-slate-500 flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5" />
-                  Exam ends only when the timer finishes.
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+            </div>
+          </aside>
         </div>
       </div>
+
+      <CbtFooter />
+
+      <Dialog
+        open={showInstructionsDialog}
+        onOpenChange={setShowInstructionsDialog}
+      >
+        <DialogContent className="max-w-4xl max-h-[88vh] overflow-y-auto bg-white">
+          <DialogHeader>
+            <DialogTitle>Instructions</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            {INSTRUCTION_PAGES.map((src, idx) => (
+              <img
+                key={src}
+                src={src}
+                alt={`CBT instructions page ${idx + 1}`}
+                className="w-full h-auto object-contain border border-slate-200"
+                loading="lazy"
+              />
+            ))}
+            <pre
+              className={cn(
+                "whitespace-pre-wrap text-sm leading-relaxed text-slate-900",
+                CBT_FONT,
+              )}
+            >
+              {PLATFORM_INSTRUCTIONS_TEXT.trim()}
+            </pre>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* PROCTOR DIRECT WARNING MESSAGE MODAL */}
       {myPresence?.warningMessage && (
@@ -2370,105 +2324,6 @@ export default function TakeExam({
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function ExamMetaStat({
-  icon: Icon,
-  label,
-  value,
-  wide = false,
-  compact = false,
-  emphasized = false,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  wide?: boolean;
-  compact?: boolean;
-  emphasized?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "inline-flex items-center rounded-md border border-slate-200/90 bg-white shadow-sm",
-        compact && !emphasized && "gap-1 px-1.5 py-0.5",
-        compact && emphasized && "gap-1.5 px-2 py-1",
-        !compact && "gap-2 px-3 py-2 rounded-lg",
-        wide
-          ? compact
-            ? "max-w-[180px] min-w-0"
-            : "max-w-full min-w-[140px] flex-1 basis-[200px]"
-          : compact && !emphasized
-            ? ""
-            : compact && emphasized
-              ? "min-w-[72px]"
-              : "min-w-[100px]",
-      )}
-    >
-      <Icon
-        className={cn(
-          "text-indigo-600 shrink-0",
-          compact && !emphasized && "w-3 h-3",
-          compact && emphasized && "w-4 h-4",
-          !compact && "w-4 h-4",
-        )}
-        aria-hidden
-      />
-      <div className="min-w-0">
-        <div
-          className={cn(
-            "font-semibold uppercase tracking-wide text-slate-500",
-            compact && !emphasized && "text-[8px] leading-none",
-            compact && emphasized && "text-[9px] leading-none",
-            !compact && "text-[10px]",
-          )}
-        >
-          {label}
-        </div>
-        <div
-          className={cn(
-            "font-semibold text-slate-900",
-            compact && !emphasized && "text-[11px] leading-tight truncate",
-            compact && emphasized && "text-sm leading-tight truncate font-bold",
-            !compact && "text-sm",
-            wide && !compact && "line-clamp-2",
-          )}
-          title={typeof value === "string" ? value : undefined}
-        >
-          {value}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function LegendChip({
-  color,
-  label,
-  markerColor,
-}: {
-  color: string;
-  label: string;
-  markerColor?: string;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <span
-        className={cn("relative inline-block w-3.5 h-3.5 rounded-sm", color)}
-      >
-        {markerColor ? (
-          <span
-            className={cn(
-              "absolute -right-1.5 -top-1.5 h-2.5 w-2.5 rounded-full border border-white shadow-sm",
-              markerColor,
-            )}
-            aria-hidden
-          />
-        ) : null}
-      </span>
-      <span>{label}</span>
     </div>
   );
 }

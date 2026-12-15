@@ -76,8 +76,10 @@ export default function TestFeedbackPage() {
         (v || "").toLowerCase().includes(q),
       ),
   );
-  const average = filtered.length
-    ? (filtered.reduce((s, r) => s + r.rating, 0) / filtered.length).toFixed(1)
+  // Written-only feedback (rating 0) is left out of the average.
+  const rated = filtered.filter((r) => r.rating > 0);
+  const average = rated.length
+    ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1)
     : "—";
 
   const exportCSV = () => {
@@ -233,10 +235,14 @@ export default function TestFeedbackPage() {
                     </td>
                     <td className="px-4 py-3">{r.testTitle}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1 font-semibold">
-                        {r.rating}
-                        <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                      </span>
+                      {r.rating > 0 ? (
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          {r.rating}
+                          <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                        </span>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-4 py-3">{r.difficulty || "—"}</td>
                     <td className="px-4 py-3 max-w-sm whitespace-pre-wrap break-words">

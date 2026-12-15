@@ -192,7 +192,7 @@ service cloud.firestore {
         && feedbackId.matches(request.resource.data.testId + '_' + request.auth.uid + '_[0-9]+')
         && exists(/databases/$(database)/documents/examTests/$(request.resource.data.testId)/attempts/$(request.auth.uid))
         && request.resource.data.rating is int
-        && request.resource.data.rating >= 1
+        && request.resource.data.rating >= 0
         && request.resource.data.rating <= 5
         && request.resource.data.comment is string
         && request.resource.data.comment.size() <= 1000;
