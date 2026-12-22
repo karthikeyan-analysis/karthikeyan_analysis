@@ -8,6 +8,7 @@ import { Badge } from "../../components/ui/badge";
 import { ArrowLeft, Shield, Clock, CheckCircle, AlertTriangle, RefreshCw, Loader2 } from "lucide-react";
 import { getDownloadURL, ref as storageRef } from "firebase/storage";
 import { storage } from "../../../config/firebase";
+import { useWatchTracking } from "../../features/activity/useWatchTracking";
 
 function getVideoErrorMessage(error: MediaError | null) {
   switch (error?.code) {
@@ -36,6 +37,13 @@ export default function VideoPlayer() {
   const [videoErrorMessage, setVideoErrorMessage] = useState("");
   const [playbackUrl, setPlaybackUrl] = useState("");
   const [resolvingUrl, setResolvingUrl] = useState(false);
+  useWatchTracking(
+    videoRef,
+    video
+      ? { kind: "video", itemId: video.id, title: video.title, subject: video.subject, batchId: video.batchId }
+      : null,
+    playbackUrl,
+  );
 
   useEffect(() => {
     setVideoError(false);

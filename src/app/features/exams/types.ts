@@ -53,6 +53,8 @@ export interface ExamAdvancedSettings {
   mobileMonitoring?: MobileMonitoringMode;
   /** When true the test can only be attended on a laptop/desktop (not a phone or tablet). */
   laptopOnly?: boolean;
+  /** "Download Response Sheet with Explanation": print each question's explanation on the response sheet. */
+  responseSheetExplanation?: boolean;
 }
 
 /** A labeled section of a multi-part test (e.g. "Part A" tagged with subject "Mathematics"). */
@@ -152,6 +154,8 @@ export interface ExamQuestionPublic {
 export interface ExamQuestionPrivate {
   id: string;
   correctIndex: number;
+  /** Optional explanation of the answer; students only get it after answers are released. */
+  explanation?: string;
 }
 
 export type AttemptStatus = "in_progress" | "submitted";

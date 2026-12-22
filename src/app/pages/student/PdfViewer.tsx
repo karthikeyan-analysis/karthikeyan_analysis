@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
 import { ArrowLeft, Shield, FileText } from "lucide-react";
+import { trackNoteView } from "../../features/activity/activityApi";
 
 export default function PdfViewer() {
   const { id } = useParams();
@@ -20,6 +21,17 @@ export default function PdfViewer() {
   );
 
   const file = content.find((item) => item.id === id);
+  // Counts toward the student's history report (Notes Viewed).
+  useEffect(() => {
+    if (!file || !user?.id || user.role !== "student") return;
+    void trackNoteView(
+      { uid: user.id, studentRecordId: user.studentRecordId },
+      { kind: "note", itemId: file.id, title: file.title, subject: file.subject, batchId: file.batchId },
+    );
+    // One count per visit to this note.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file?.id, user?.id]);
+
   const userMark = useMemo(
     () => user?.studentId || user?.email || "student",
     [user?.studentId, user?.email],

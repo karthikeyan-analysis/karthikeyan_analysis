@@ -99,6 +99,8 @@ import {
   liveClassStatusLabel,
 } from "../../features/liveClasses/liveClassAvailability";
 import { requestRecordingPlaybackUrl } from "../../features/liveClasses/recordingPlayback";
+import { formatClassWindow } from "../../features/liveClasses/classSchedule";
+import ScheduleCalendar from "../../components/common/ScheduleCalendar";
 import type {
   LiveClass,
   LiveClassAttendance,
@@ -206,6 +208,10 @@ export default function LiveClassManagement() {
   const [editHostUids, setEditHostUids] = useState<string[]>([]);
   const [editCoHostUids, setEditCoHostUids] = useState<string[]>([]);
   const [editExamId, setEditExamId] = useState<string>("");
+  const [editStudentVideo, setEditStudentVideo] = useState<"mandatory" | "optional">("mandatory");
+  const [editDate, setEditDate] = useState("");
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
   const [updating, setUpdating] = useState(false);
 
   // Settings State (Persisted in localStorage)
@@ -269,6 +275,10 @@ export default function LiveClassManagement() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
+  const [studentVideo, setStudentVideo] = useState<"mandatory" | "optional">("mandatory");
+  const [classDate, setClassDate] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [batchMode, setBatchMode] = useState<ExamBatchMode>("single");
   const [batchIds, setBatchIds] = useState<string[]>(() =>
     safeBatches[0]?.id ? [safeBatches[0].id] : [],
@@ -437,6 +447,10 @@ export default function LiveClassManagement() {
   const resetForm = () => {
     setName("");
     setSubject("");
+    setStudentVideo("mandatory");
+    setClassDate("");
+    setStartTime("");
+    setEndTime("");
     setBatchMode("single");
     setBatchIds(safeBatches[0]?.id ? [safeBatches[0].id] : []);
     setHostUids(user?.id ? [user.id] : []);
@@ -451,6 +465,14 @@ export default function LiveClassManagement() {
     if (!hostUids.length) return alert("Please assign at least one host.");
     if (!user?.id) return;
 
+    // A date + start time makes this a scheduled class; without them the
+    // class starts right away, as before.
+    const scheduleStart = classDate && startTime ? new Date(`${classDate}T${startTime}:00`) : null;
+    const scheduleEnd = classDate && endTime ? new Date(`${classDate}T${endTime}:00`) : null;
+    if (scheduleStart && Number.isNaN(scheduleStart.getTime())) return alert("Enter a valid class date and start time.");
+    if (scheduleStart && scheduleEnd && scheduleEnd <= scheduleStart) return alert("End time must be after the start time.");
+    const scheduled = Boolean(scheduleStart);
+
     setCreating(true);
     try {
       const cleanCoHosts = coHostUids.filter((id) => !hostUids.includes(id));
@@ -460,6 +482,9 @@ export default function LiveClassManagement() {
         batchIds,
         hostUids,
         coHostUids: cleanCoHosts,
+        studentVideo,
+        ...(scheduleStart ? { scheduledAt: scheduleStart.toISOString() } : {}),
+        ...(scheduleStart && scheduleEnd ? { scheduledEndAt: scheduleEnd.toISOString() } : {}),
         createdBy: user.id,
       });
 
@@ -468,6 +493,12 @@ export default function LiveClassManagement() {
           liveTestId: selectedExamId,
           liveTestStartedAt: new Date().toISOString(),
         });
+      }
+
+      if (scheduled) {
+        setCreateOpen(false);
+        resetForm();
+        return;
       }
 
       await updateLiveClass(id, {
@@ -496,6 +527,13 @@ export default function LiveClassManagement() {
     setEditHostUids(cls.hostUids || []);
     setEditCoHostUids(cls.coHostUids || []);
     setEditExamId(cls.liveTestId || "none");
+    setEditStudentVideo(cls.studentVideo === "optional" ? "optional" : "mandatory");
+    const sAt = cls.scheduledAt ? new Date(cls.scheduledAt) : null;
+    const eAt = cls.scheduledEndAt ? new Date(cls.scheduledEndAt) : null;
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    setEditDate(sAt && !Number.isNaN(sAt.getTime()) ? `${sAt.getFullYear()}-${p2(sAt.getMonth() + 1)}-${p2(sAt.getDate())}` : "");
+    setEditStart(sAt && !Number.isNaN(sAt.getTime()) ? `${p2(sAt.getHours())}:${p2(sAt.getMinutes())}` : "");
+    setEditEnd(eAt && !Number.isNaN(eAt.getTime()) ? `${p2(eAt.getHours())}:${p2(eAt.getMinutes())}` : "");
     setEditOpen(true);
   };
 
@@ -506,12 +544,20 @@ export default function LiveClassManagement() {
     if (!editBatchIds.length) return alert("Select at least one batch.");
     if (!editHostUids.length) return alert("Assign at least one host.");
 
+    const eStart = editDate && editStart ? new Date(`${editDate}T${editStart}:00`) : null;
+    const eEnd = editDate && editEnd ? new Date(`${editDate}T${editEnd}:00`) : null;
+    if (eStart && Number.isNaN(eStart.getTime())) return alert("Enter a valid class date and start time.");
+    if (eStart && eEnd && eEnd <= eStart) return alert("End time must be after the start time.");
+
     setUpdating(true);
     try {
       const cleanCoHosts = editCoHostUids.filter(
         (id) => !editHostUids.includes(id),
       );
       await updateLiveClass(editingClass.id, {
+        studentVideo: editStudentVideo,
+        scheduledAt: eStart ? eStart.toISOString() : undefined,
+        scheduledEndAt: eStart && eEnd ? eEnd.toISOString() : undefined,
         name: editName.trim(),
         subject: editSubject.trim(),
         batchIds: editBatchIds,
@@ -1043,6 +1089,37 @@ export default function LiveClassManagement() {
             </CardContent>
           </Card>
         </>
+      )}
+
+      {/* Calendar view of scheduled classes */}
+      {activeTab === "meetings" && (
+        <Card className="border-slate-200/80 shadow-none">
+          <CardHeader className="border-b border-slate-100 pb-3">
+            <CardTitle className="text-sm font-bold text-slate-900">Class Calendar</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <ScheduleCalendar
+              items={classes.filter((c) => Boolean(c.scheduledAt))}
+              getDate={(c) => (c.scheduledAt ? new Date(c.scheduledAt) : null)}
+              dotLabel="Class scheduled"
+              emptyText="No class on this day"
+              renderItem={(c) => (
+                <div className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{c.subject ? `${c.subject} – ` : ""}{c.name}</div>
+                    <div className="text-xs text-slate-500">
+                      {formatClassWindow(c.scheduledAt!, c.scheduledEndAt)} ·{" "}
+                      {c.studentVideo === "optional" ? "Video optional" : "Video mandatory"}
+                    </div>
+                  </div>
+                  <Button size="icon" variant="ghost" title="Edit" onClick={() => openEditModal(c)}>
+                    <Edit3 className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+            />
+          </CardContent>
+        </Card>
       )}
 
       {/* TAB 2: MEETINGS & SCHEDULER */}
@@ -1791,6 +1868,30 @@ export default function LiveClassManagement() {
             </div>
 
             <div className="space-y-1">
+              <Label>Student Video Option</Label>
+              <div className="space-y-1 rounded-lg border border-slate-200 p-2">
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="radio" checked={studentVideo === "mandatory"} onChange={() => setStudentVideo("mandatory")} />
+                  Video ON (Mandatory) — student camera turns on automatically
+                </label>
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="radio" checked={studentVideo === "optional"} onChange={() => setStudentVideo("optional")} />
+                  Video ON / OFF (Student Choice)
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label>Schedule (optional)</Label>
+              <div className="grid grid-cols-3 gap-2">
+                <Input type="date" value={classDate} onChange={(e) => setClassDate(e.target.value)} className="h-8 text-xs" />
+                <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="h-8 text-xs" />
+                <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="h-8 text-xs" />
+              </div>
+              <p className="text-[11px] text-slate-500">Date, start time and end time. With a date and start time the class is only scheduled; leave blank to start it right away.</p>
+            </div>
+
+            <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <Label>Host(s)</Label>
                 <button
@@ -1885,6 +1986,30 @@ export default function LiveClassManagement() {
                 onChange={(e) => setEditSubject(e.target.value)}
                 className="h-8 text-xs"
               />
+            </div>
+
+            <div className="space-y-1">
+              <Label>Student Video Option</Label>
+              <div className="space-y-1 rounded-lg border border-slate-200 p-2">
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="radio" checked={editStudentVideo === "mandatory"} onChange={() => setEditStudentVideo("mandatory")} />
+                  Video ON (Mandatory) — student camera turns on automatically
+                </label>
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="radio" checked={editStudentVideo === "optional"} onChange={() => setEditStudentVideo("optional")} />
+                  Video ON / OFF (Student Choice)
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label>Schedule (optional)</Label>
+              <div className="grid grid-cols-3 gap-2">
+                <Input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className="h-8 text-xs" />
+                <Input type="time" value={editStart} onChange={(e) => setEditStart(e.target.value)} className="h-8 text-xs" />
+                <Input type="time" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} className="h-8 text-xs" />
+              </div>
+              <p className="text-[11px] text-slate-500">Date, start time and end time shown to students.</p>
             </div>
 
             <div className="space-y-1">

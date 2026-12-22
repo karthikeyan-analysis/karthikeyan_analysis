@@ -39,9 +39,16 @@ type AdminPreviewPdfParams = {
   test: ExamTest;
   questions: ExamQuestionPublic[];
   keys: ExamQuestionPrivate[];
+  /** "Discussion Copy": the answer key plus each question's explanation. */
+  withExplanations?: boolean;
 };
 
-function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams) {
+export function buildAdminPreviewHtml({ test, questions, keys, withExplanations }: AdminPreviewPdfParams) {
+  const explanationById = new Map(
+    keys
+      .filter((key) => typeof key.explanation === "string" && key.explanation.trim())
+      .map((key) => [key.id, key.explanation!.trim()] as const),
+  );
   const keyById = new Map(keys.map((key) => [key.id, key.correctIndex]));
   const totalMarks = questions.reduce((sum, question) => sum + Number(question.marks || 0), 0);
 
@@ -84,6 +91,11 @@ function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams)
         Answer: <strong>${escapeHtml(correctLetter)}</strong>
         ${correctText ? ` - ${escapeHtml(correctText)}` : ""}
       </div>`
+      }
+      ${
+        withExplanations && explanationById.has(question.id)
+          ? `<div class="explanation"><strong>Explanation:</strong> ${escapeHtml(explanationById.get(question.id)!).replaceAll("\n", "<br />")}</div>`
+          : ""
       }
     </section>`;
   });
@@ -161,6 +173,7 @@ function buildAdminPreviewHtml({ test, questions, keys }: AdminPreviewPdfParams)
     .option.correct{border-color:#22c55e;background:#ecfdf5}
     .option-letter{font-weight:900;color:#334155}
     .option-text{flex:1}
+    .explanation{margin-top:8px;padding:8px 10px;border-left:3px solid #6366f1;background:#eef2ff;font-size:12px;color:#312e81;line-height:1.5}
     .correct-pill{margin-left:auto;font-size:10px;border:1px solid #22c55e;background:#dcfce7;color:#166534;border-radius:999px;padding:2px 7px;white-space:nowrap}
     .answer-key{margin-top:10px;border-radius:10px;background:#eef2ff;color:#312e81;padding:8px 10px;font-size:12px}
     .missing{margin-left:8px;color:#b91c1c;font-weight:800}

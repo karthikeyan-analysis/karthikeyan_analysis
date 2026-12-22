@@ -287,6 +287,84 @@ service cloud.firestore {
       }
     }
 
+    // ── Student activity (notes viewed, video watch time) for the history report ──
+    match /studentActivity/{activityId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      // Own docs only, id = {uid}_{kind}_{itemId}. Counters can only go up, by
+      // small amounts per write, so they cannot be wiped or inflated in one go.
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && activityId == request.auth.uid + "_" + request.resource.data.kind + "_" + request.resource.data.itemId
+        && request.resource.data.kind in ["note", "video", "recording"]
+        && request.resource.data.views is int && request.resource.data.views >= 0 && request.resource.data.views <= 1
+        && request.resource.data.watchedSeconds is int && request.resource.data.watchedSeconds >= 0 && request.resource.data.watchedSeconds <= 600;
+
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.kind == resource.data.kind
+        && request.resource.data.itemId == resource.data.itemId
+        && request.resource.data.views >= resource.data.views
+        && request.resource.data.views - resource.data.views <= 1
+        && request.resource.data.watchedSeconds >= resource.data.watchedSeconds
+        && request.resource.data.watchedSeconds - resource.data.watchedSeconds <= 600;
+
+      allow delete: if isAdmin();
+    }
+
+    // ── Worksheets (written exercises, answers uploaded as photos) ───────────
+    match /worksheets/{wid} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.status == "published");
+      allow write: if isAdmin();
+
+      match /submissions/{uid} {
+        function ws() {
+          return get(/databases/$(database)/documents/worksheets/$(wid)).data;
+        }
+
+        allow read: if isAdmin() || isOwner(uid);
+
+        // Start: only while the worksheet is published and inside its window.
+        allow create: if isOwner(uid)
+          && ws().status == "published"
+          && request.time.toMillis() >= ws().startAtMs
+          && request.time.toMillis() <= ws().endAtMs
+          && request.resource.data.keys().hasOnly([
+            "uid", "studentName", "studentId", "studentRecordId", "batchId", "status",
+            "startedAt", "startedAtServer", "answers"
+          ])
+          && request.resource.data.uid == uid
+          && request.resource.data.status == "in_progress"
+          && request.resource.data.startedAtServer == request.time
+          && request.resource.data.answers.size() == 0;
+
+        // Answers / submit: only own, still in progress, before the personal
+        // deadline (duration after start, never past the window) + 2 min grace.
+        // Marks and evaluation fields can never be written by the student.
+        allow update: if isAdmin()
+          || (
+            isOwner(uid)
+            && resource.data.status == "in_progress"
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(["answers", "status", "submittedAt", "submittedAtServer"])
+            && request.resource.data.status in ["in_progress", "submitted"]
+            && request.time.toMillis() <= ws().endAtMs + 120000
+            && request.time.toMillis()
+                 <= resource.data.startedAtServer.toMillis() + ws().durationMinutes * 60000 + 120000
+            && (ws().settings.allowReupload == true
+                || (
+                  request.resource.data.answers.diff(resource.data.answers).changedKeys().size() == 0
+                  && request.resource.data.answers.diff(resource.data.answers).removedKeys().size() == 0
+                ))
+            && (request.resource.data.status == "in_progress"
+                || request.resource.data.submittedAtServer == request.time)
+          );
+
+        allow delete: if isAdmin();
+      }
+    }
+
     match /liveClasses/{id} {
       // Signed-in read so students can see schedules/status before joining.
       allow read: if isSignedIn();

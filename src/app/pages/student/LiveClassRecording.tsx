@@ -8,6 +8,7 @@ import { ArrowLeft, Shield, AlertTriangle, RefreshCw, Loader2, Download } from "
 import { requestRecordingPlaybackUrl } from "../../features/liveClasses/recordingPlayback";
 import { subscribeToLiveClass } from "../../features/liveClasses/liveClassApi";
 import type { LiveClass } from "../../features/liveClasses/types";
+import { useWatchTracking } from "../../features/activity/useWatchTracking";
 
 export default function LiveClassRecording() {
   const { id } = useParams<{ id: string }>();
@@ -25,6 +26,14 @@ export default function LiveClassRecording() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [playbackRate, setPlaybackRate] = useState(1);
+  // Only students' viewing counts toward their history report.
+  useWatchTracking(
+    videoRef,
+    !isAdminView && cls
+      ? { kind: "recording", itemId: cls.id, title: cls.name, subject: cls.subject, batchId: cls.batchId }
+      : null,
+    playbackUrl,
+  );
 
   useEffect(() => {
     if (!id) return;

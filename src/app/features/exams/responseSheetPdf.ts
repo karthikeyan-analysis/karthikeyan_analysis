@@ -7,6 +7,7 @@ import type {
 import type { ResolvedParticipant } from "./participantUtils";
 import { getStudentPhotoDisplayCandidates } from "../students/studentPhotoUrl";
 import { formatPartLabel } from "./examScoring";
+import { getEffectiveExamSettings } from "./settings";
 import { resolveThreeSections } from "./sectionResultUtils";
 
 function escapeHtml(input: string) {
@@ -111,6 +112,14 @@ export function buildResponseSheetHtml({
     return { selected, correct, status };
   });
 
+  // "Download Response Sheet with Explanation" test setting; explanations come with the released keys.
+  const showExplanation = getEffectiveExamSettings(test).responseSheetExplanation === true;
+  const explanationById = new Map(
+    (keys || [])
+      .filter((k) => typeof k.explanation === "string" && k.explanation.trim())
+      .map((k) => [k.id, k.explanation!.trim()] as const),
+  );
+
   const hasKeys = Boolean(keys && keys.length > 0);
   const calculatedCorrect = questionStatuses.filter(
     (q) => q.status === "Correct",
@@ -201,6 +210,11 @@ export function buildResponseSheetHtml({
       ? `<div class="img-wrap"><img src="${escapeHtml(q.imageUrl)}" alt="Question ${idx + 1}" loading="eager" decoding="sync" /></div>`
       : "";
 
+    const explanation = showExplanation ? explanationById.get(q.id) : undefined;
+    const explanationHtml = explanation
+      ? `<div class="explanation"><strong>Explanation:</strong> ${escapeHtml(explanation).replace(/\n/g, "<br />")}</div>`
+      : "";
+
     return `<section class="question-row">
       ${qHeadHtml}
       ${imgHtml}
@@ -209,6 +223,7 @@ export function buildResponseSheetHtml({
         <span>Your answer: <strong>${escapeHtml(selectedLetter)}</strong></span>
         <span>Correct answer: <strong>${escapeHtml(correctLetter)}</strong></span>
       </div>
+      ${explanationHtml}
     </section>`;
   });
 
@@ -411,7 +426,7 @@ export function buildResponseSheetHtml({
     .option-line.is-correct{color:#065f46;font-weight:700}
     .option-line.is-selected:not(.is-correct){color:#9f1239;font-weight:700}
     .option-note{font-size:9px;font-weight:900;text-transform:uppercase;margin-left:5px;white-space:nowrap}
-    .correct-note{color:#047857}.selected-note{color:#be123c}
+    .explanation{margin-top:6px;padding:6px 8px;border-left:3px solid #6366f1;background:#eef2ff;font-size:12px;color:#312e81;line-height:1.45}.correct-note{color:#047857}.selected-note{color:#be123c}
     .answer-summary{margin-top:7px;background:#f8fafc;border-left:3px solid #4f46e5;padding:5px 8px;font-size:11px;display:flex;gap:18px;flex-wrap:wrap}
     .footer{margin-top:14px;padding-top:8px;border-top:1px solid #e5e7eb;font-size:9px;color:#64748b;text-align:right}
     .save-bar{position:sticky;top:0;z-index:100;background:#4f46e5;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;border-bottom:2px solid #3730a3}

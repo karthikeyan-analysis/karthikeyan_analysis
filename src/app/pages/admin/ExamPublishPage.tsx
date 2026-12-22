@@ -86,7 +86,7 @@ export default function ExamPublishPage() {
     }
   };
 
-  const downloadPreview = async () => {
+  const downloadPreview = async (withExplanations = false) => {
     if (!test) return;
     // Open the tab before awaiting Firestore, while still inside the click gesture.
     const previewWin = openAdminPreviewWindow();
@@ -96,7 +96,7 @@ export default function ExamPublishPage() {
         listPublicQuestions(testId),
         listPrivateQuestions(testId),
       ]);
-      openAdminPreviewPdf({ test, questions: qs, keys }, previewWin);
+      openAdminPreviewPdf({ test, questions: qs, keys, withExplanations }, previewWin);
     } catch (e) {
       console.error(e);
       previewWin?.close();
@@ -207,11 +207,21 @@ export default function ExamPublishPage() {
             <Button
               variant="outline"
               className="border-indigo-200 text-indigo-700"
-              onClick={() => void downloadPreview()}
+              onClick={() => void downloadPreview(false)}
               disabled={downloadingPreview || questions.length === 0}
             >
               <Download className="mr-2 h-4 w-4" />
               {downloadingPreview ? "Preparing…" : "Download Preview Copy"}
+            </Button>
+            <Button
+              variant="outline"
+              className="border-sky-200 text-sky-700"
+              title="Answer key with each question's explanation, for class discussion"
+              onClick={() => void downloadPreview(true)}
+              disabled={downloadingPreview || questions.length === 0}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              Download Discussion Copy
             </Button>
           </div>
 

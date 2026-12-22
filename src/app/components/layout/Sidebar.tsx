@@ -215,6 +215,16 @@ export default function Sidebar({ isOpen = true, onClose }: SidebarProps) {
       ],
     },
     {
+      id: "worksheets",
+      label: "Worksheets",
+      icon: FileText,
+      items: [
+        { to: "/admin/worksheets", icon: ClipboardList, label: "All Worksheets", end: true },
+        { to: "/admin/worksheets/new", icon: PlusCircle, label: "Create Worksheet", end: true },
+        { to: "/admin/worksheets?view=evaluation", icon: Award, label: "Submissions & Evaluation" },
+      ],
+    },
+    {
       id: "people",
       label: "Students & Batches",
       icon: Users,
@@ -324,6 +334,12 @@ export default function Sidebar({ isOpen = true, onClose }: SidebarProps) {
       label: "Tests & Exams",
       icon: ClipboardList,
       to: "/student/tests",
+    },
+    {
+      id: "s_worksheets",
+      label: "Worksheets",
+      icon: FileText,
+      to: "/student/worksheets",
     },
   ];
 

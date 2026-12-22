@@ -42,6 +42,7 @@ import {
 import { formatExamBatchLabel } from "../../features/exams/examBatchUtils";
 import { formatPartLabel } from "../../features/exams/examScoring";
 import { resultSummary } from "../../features/exams/resultSummary";
+import { downloadResultPdf, topRanked } from "../../features/exams/resultPdf";
 import {
   computeThreeSectionBreakdown,
   resolveThreeSections,
@@ -161,6 +162,34 @@ export default function ExamResults() {
     () => resultSummary(threeSectionRows),
     [threeSectionRows],
   );
+
+  const pdfRows = useMemo(
+    () =>
+      threeSectionRows.map((r) => ({
+        rank: r.rank,
+        studentName: r.studentName,
+        studentId: r.studentId,
+        score: r.grandTotalMarks,
+        maxMarks: r.maxMarks,
+        percentage: r.percentage,
+        status: r.status,
+      })),
+    [threeSectionRows],
+  );
+  const top5 = useMemo(() => topRanked(pdfRows, 5), [pdfRows]);
+
+  const exportResultPdf = async () => {
+    if (!test) return;
+    await downloadResultPdf(
+      {
+        title: `Results – ${test.title}`,
+        subtitle: `${formatExamBatchLabel(test, batches)} • ${test.subject || ""}`,
+        summary,
+        rows: pdfRows,
+      },
+      `${safeFileName(test.title)}-results.pdf`,
+    );
+  };
 
   const subtitle = useMemo(() => {
     if (!test) return "";
@@ -571,6 +600,15 @@ export default function ExamResults() {
             </span>
           </Button>
           <Button
+            variant="outline"
+            className="border-red-200 text-red-700 hover:bg-red-50"
+            onClick={() => void exportResultPdf()}
+            disabled={threeSectionRows.length === 0}
+          >
+            <Download className="w-4 h-4" />
+            <span className="ml-2">Download Result (PDF)</span>
+          </Button>
+          <Button
             className="bg-emerald-600 hover:bg-emerald-700"
             onClick={() => void exportExcel()}
             disabled={exporting}
@@ -608,6 +646,41 @@ export default function ExamResults() {
           </div>
         ))}
       </div>
+
+      {top5.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Rank List (Top 5)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-slate-50/80">
+                  <TableHead className="w-16">Rank</TableHead>
+                  <TableHead>Student</TableHead>
+                  <TableHead className="text-right">Score</TableHead>
+                  <TableHead className="text-right">Percentage</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {top5.map((r, i) => (
+                  <TableRow key={`${r.studentId}-${i}`}>
+                    <TableCell className="font-semibold">{r.rank}</TableCell>
+                    <TableCell>{r.studentName}</TableCell>
+                    <TableCell className="text-right font-medium text-emerald-700">
+                      {r.score}
+                      {r.maxMarks ? ` / ${r.maxMarks}` : ""}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {r.percentage == null ? "—" : `${r.percentage}%`}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">

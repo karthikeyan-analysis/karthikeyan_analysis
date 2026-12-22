@@ -45,7 +45,7 @@ import {
   type ExamAdvancedSettings,
   type ExamTest,
 } from "../../features/exams/types";
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff } from "lucide-react";
 
 // ── datetime-local helpers ────────────────────────────────────────────────────
 
@@ -86,6 +86,7 @@ export default function ExamSettingsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const testId = id || "";
+  const [showPasscode, setShowPasscode] = useState(false);
   // ?step=basics (wizard step 1) | ?step=settings (wizard step 3) | none = full page.
   const [searchParams] = useSearchParams();
   const stepParam = searchParams.get("step");
@@ -556,17 +557,27 @@ export default function ExamSettingsPage() {
               : undefined
           }
         >
-          <Input
-            type="password"
-            value={form.passcode}
-            onChange={(e) => patch({ passcode: e.target.value })}
-            placeholder={
-              test.accessPasswordHash
-                ? "Leave blank to keep current passcode"
-                : "Set passcode"
-            }
-            className="max-w-xs"
-          />
+          <div className="relative max-w-xs">
+            <Input
+              type={showPasscode ? "text" : "password"}
+              value={form.passcode}
+              onChange={(e) => patch({ passcode: e.target.value })}
+              placeholder={
+                test.accessPasswordHash
+                  ? "Leave blank to keep current passcode"
+                  : "Set passcode"
+              }
+              className="pr-10"
+            />
+            <button
+              type="button"
+              aria-label={showPasscode ? "Hide passcode" : "Show passcode"}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+              onClick={() => setShowPasscode((v) => !v)}
+            >
+              {showPasscode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
         </Field>
 
         <Toggle
@@ -625,6 +636,13 @@ export default function ExamSettingsPage() {
             <p className="text-xs text-slate-500">Always on: every test needs the passcode above.</p>
           </div>
         </label>
+
+        <Toggle
+          label="Download Response Sheet with Explanation"
+          description="Prints each question's explanation (added in the question editor) on the student's response sheet. Shown only once answers are released."
+          checked={form.settings.responseSheetExplanation === true}
+          onChange={(v) => patchSettings({ responseSheetExplanation: v })}
+        />
       </Section>
       </>
       )}

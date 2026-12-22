@@ -50,6 +50,8 @@ type EditorQuestion = {
   options: string[];
   /** null = no answer selected yet (never auto-filled). */
   correctIndex: number | null;
+  /** Optional; stored with the answer key, so it needs a correct answer. */
+  explanation: string;
   marks: string;
   imageUrl: string;
   imageFile: File | null;
@@ -59,7 +61,7 @@ type EditorQuestion = {
 
 const DEFAULT_5_OPTIONS = ["A", "B", "C", "D", "E"];
 
-function fromPublicQuestion(q: ExamQuestionPublic, correctIndex?: number | null): EditorQuestion {
+function fromPublicQuestion(q: ExamQuestionPublic, correctIndex?: number | null, explanation?: string): EditorQuestion {
   const options = q.options?.length ? [...q.options] : [...DEFAULT_5_OPTIONS];
   return {
     localId: q.id,
@@ -70,6 +72,7 @@ function fromPublicQuestion(q: ExamQuestionPublic, correctIndex?: number | null)
       typeof correctIndex === "number" && correctIndex >= 0 && correctIndex < options.length
         ? correctIndex
         : null,
+    explanation: explanation || "",
     marks: String(q.marks || 1),
     imageUrl: q.imageUrl || "",
     imageFile: null,
@@ -87,6 +90,7 @@ function newQuestion(
     text: "",
     options: [...DEFAULT_5_OPTIONS],
     correctIndex: null,
+    explanation: "",
     marks: String(defaultMarks),
     imageUrl: "",
     imageFile: null,
@@ -155,6 +159,7 @@ function editorSnapshot(q: EditorQuestion) {
     q.text,
     q.options,
     q.correctIndex,
+    q.explanation,
     q.marks,
     q.imageUrl,
     q.partId || "",
@@ -173,6 +178,8 @@ export default function ExamQuestionsPage() {
   const [test, setTest] = useState<ExamTest | null>(null);
   const [questions, setQuestions] = useState<ExamQuestionPublic[]>([]);
   const [editorQuestions, setEditorQuestions] = useState<EditorQuestion[]>([]);
+  /** Questions whose explanation box was opened by the admin (still empty). */
+  const [explanationOpen, setExplanationOpen] = useState<Set<string>>(() => new Set());
   const [savingDefaultMarks, setSavingDefaultMarks] = useState(false);
   const [savedSnapshots, setSavedSnapshots] = useState<Record<string, string>>({});
   const [importOpen, setImportOpen] = useState(false);
@@ -208,13 +215,14 @@ export default function ExamQuestionsPage() {
       listPrivateQuestions(testId),
     ]);
     const keyById = new Map(privateQs.map((x) => [x.id, x.correctIndex]));
+    const explanationById = new Map(privateQs.map((x) => [x.id, x.explanation || ""]));
     setTest(t);
     setQuestions(qs);
     setEditorQuestions((prev) => {
       prev.forEach((q) => revokePreviewUrl(q.imagePreviewUrl));
       return prev;
     });
-    const loaded = qs.map((q) => fromPublicQuestion(q, keyById.get(q.id)));
+    const loaded = qs.map((q) => fromPublicQuestion(q, keyById.get(q.id), explanationById.get(q.id)));
     setEditorQuestions(loaded);
     setSavedSnapshots(
       Object.fromEntries(loaded.map((q) => [q.localId, editorSnapshot(q)])),
@@ -541,6 +549,9 @@ export default function ExamQuestionsPage() {
     if (q.correctIndex != null && (q.correctIndex < 0 || q.correctIndex >= cleaned.length)) {
       return `Question ${index + 1}: select a valid correct option.`;
     }
+    if (q.explanation.trim() && q.correctIndex == null) {
+      return `Question ${index + 1}: select the correct answer before adding an explanation.`;
+    }
     return "";
   };
 
@@ -649,7 +660,10 @@ export default function ExamQuestionsPage() {
         const privateData =
           q.correctIndex == null
             ? undefined
-            : { correctIndex: clamp(q.correctIndex, 0, options.length - 1) };
+            : {
+                correctIndex: clamp(q.correctIndex, 0, options.length - 1),
+                ...(q.explanation.trim() ? { explanation: q.explanation.trim() } : {}),
+              };
         return {
           questionId: q.questionId,
           publicData,
@@ -856,6 +870,41 @@ export default function ExamQuestionsPage() {
           <div className="text-[11px] text-slate-500">
             Five choices (A–E) are fixed. Click the correct letter.
           </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={q.explanation !== "" || explanationOpen.has(q.localId)}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  setExplanationOpen((prev) => new Set(prev).add(q.localId));
+                } else {
+                  setExplanationOpen((prev) => {
+                    const next = new Set(prev);
+                    next.delete(q.localId);
+                    return next;
+                  });
+                  updateQuestion(q.localId, (prev) => ({ ...prev, explanation: "" }));
+                }
+              }}
+            />
+            Add Explanation (Optional)
+          </label>
+          {(q.explanation !== "" || explanationOpen.has(q.localId)) && (
+            <>
+              <Textarea
+                rows={3}
+                value={q.explanation}
+                onChange={(e) => updateQuestion(q.localId, (prev) => ({ ...prev, explanation: e.target.value }))}
+                placeholder="Why is this the correct answer? Students see it on the response sheet after the answers are released."
+              />
+              {q.correctIndex == null && (
+                <div className="text-[11px] text-amber-700">Select the correct letter above, or the explanation cannot be saved.</div>
+              )}
+            </>
+          )}
         </div>
 
         <QuestionMarksSelect

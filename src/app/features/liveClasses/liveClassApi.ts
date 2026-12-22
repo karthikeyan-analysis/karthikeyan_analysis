@@ -62,6 +62,8 @@ export async function createLiveClass(data: {
   hostUids: string[];
   coHostUids?: string[];
   scheduledAt?: string;
+  scheduledEndAt?: string;
+  studentVideo?: "mandatory" | "optional";
   createdBy: string;
 }): Promise<string> {
   const { batchId, batchIds } = normalizeLiveClassBatchFields(data.batchIds);
@@ -76,6 +78,8 @@ export async function createLiveClass(data: {
     coHostUids,
     status: "scheduled",
     ...(data.scheduledAt ? { scheduledAt: data.scheduledAt } : {}),
+    ...(data.scheduledEndAt ? { scheduledEndAt: data.scheduledEndAt } : {}),
+    studentVideo: data.studentVideo === "optional" ? "optional" : "mandatory",
     createdBy: data.createdBy,
     createdAt: new Date().toISOString(),
     createdAtServer: serverTimestamp(),

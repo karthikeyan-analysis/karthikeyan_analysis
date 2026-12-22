@@ -88,3 +88,47 @@ Targets: `studentportal/` (React + Vite + Firebase, admin + student web) and
 2. Step badges read 5 and 6 although the wizard has 4 steps.
 3. The PDF derives duration from the schedule window; the existing system keeps "time limit" independent (it starts when the student presses Start). Build keeps it independent and offers a one-click copy.
 4. "Discussion Copy" is not defined.
+
+---
+
+# Addendum 2 — "CBT STUDENT VIEW.pdf" + full re-check (2026-12-22)
+
+**CBT STUDENT VIEW.pdf** (TCS-iON style interface) is already covered by the existing portal exam engine: login → instructions → declaration ("I am ready to begin") → section tabs, question palette (Answered / Not Answered / Not Visited / Marked / Answered & Marked), Mark for Review & Next, Clear Response, Save & Next, Time Left → Candidate Feedback (min. 20 words) → Assessment Summary table + Download Response Sheet → Exit Assessment (`TakeExam.tsx`, `ExamCompletion.tsx`, `cbtSummary.ts`). No change needed.
+
+Added in this pass:
+- App: **Missed** tab on the Tests screen (window closed, never submitted); Active tab now excludes those.
+- Portal results: **Rank List (Top 5)** card and **Download Result (PDF)** (`resultPdf.ts`, jsPDF, paginated; tested with 57 rows → 2 pages).
+- Sidebar already has All Tests / Create New Test; **Question Bank** is still missing.
+
+Still not built: explanation field + response sheet with explanation, rich-text editor, Excel question upload, Question Bank, Subject/Question/Performance analysis tabs, "Discussion Copy", phases 2–5 (worksheets, mentor role, student shell/notes/recordings, student history report).
+
+---
+
+# Addendum 3 — "Build everything" pass (2026-12-22)
+
+## Built (portal + app)
+| Item | Where |
+|---|---|
+| **Worksheets** — admin create (4 steps, PDF question set), publish, student Take Photo/Gallery upload per question, timer + auto-submit, manual marks per question, remarks, Excel export | `features/worksheets/*`, `pages/admin/Worksheet*.tsx`, `pages/student/Worksheet*.tsx`; app: `screens/worksheets/*`, new **Worksheets** tab |
+| **Student Video Option** (Mandatory / Student choice) for live classes, in portal + app | `LiveClassManagement`, `LiveClassJoin`, `LiveClassRoomScreen` |
+| **Class schedule** (date, start, end) with locked Join button until start; **calendars** for classes and tests | `classSchedule.ts`, `calendarUtils.ts`, `ScheduleCalendar.tsx`, `ExamManagement` Calendar view |
+| **Question explanation** field, "Download Response Sheet with Explanation" setting, **Discussion Copy** (assumed meaning: answer key + explanations), passcode show/hide | `ExamQuestionsPage`, `responseSheetPdf.ts`, `adminPreviewPdf.ts`, `ExamSettingsPage`, Cloud Function `getExamAnswerKeys` |
+| **Individual Student History Report** (admin → Students → report icon): details, live-class attendance, test register, recorded-class history, study material, From/To filter, **Download Individual Student PDF** | `features/studentReport/*`, `pages/admin/StudentReportPage.tsx` |
+| Activity tracking for the report (notes viewed, real watch time) in portal and app | `features/activity/*`; app `services/activity.ts`, `utils/watchAccumulator.ts` |
+
+## Assumptions that need your confirmation
+- Attendance **Present = at least 75%** of the class, Partial = some time, Absent = none.
+- Average marks = total ÷ **attended** tests (as in the PDF's sample 425 ÷ 4 = 106.25).
+- Report section numbers 03–05 are mine (the PDF lacks 03/04). Course, admission time and validity are not stored anywhere, so they are not shown.
+- Watch time and notes-viewed only exist from the moment the tracking was released; earlier viewing cannot be reconstructed.
+- Discussion Copy = answer key with explanations.
+
+## Not built
+- **Mentor role** (login, subject/batch assignment, scoped rules, audit trail, delete-request flow, mentor app screens). Reason: the existing co-host accounts are full admins at the Firestore-rules level (route hiding only), so a mentor built the same way would not really be limited to its subjects/batches. A real mentor role needs: a separate `mentors/{uid}` collection with scoped rules, an `AuthContext` role branch, account creation (secondary auth app or a deployed Cloud Function) and per-module scoping. Do it as its own phase.
+- Excel question upload, Question Bank, Question Type dropdown, rich-text toolbar, "E – Answer not known" label, mandatory-question note, CBT "Version" footer, results Subject/Question/Performance tabs, app home tiles / tab bars from the mock-ups, Notes-screen counters, app "Today's Class" screens.
+
+## Must be deployed / done by you
+`firestore.rules` (worksheets, studentActivity), `storage.rules` (worksheetAnswers; **untested**), Cloud Functions (`getExamAnswerKeys` returns explanations), and a new EAS dev build (expo-camera, expo-image-picker are native).
+
+## Verification run
+Portal `tsc` + `vite build`, app `tsc` + `expo export --platform android` all pass. Unit tests: wizard 12, worksheets 12, calendar 9, report 12 (incl. the PDF's 425 / 4 = 106.25), monitor link 9, QR contract 5, plus a PDF smoke test. Firestore emulator rules tests: monitor 31, worksheets 36, activity 20, frame boundary all ok. Nothing was run in a browser or on a phone.

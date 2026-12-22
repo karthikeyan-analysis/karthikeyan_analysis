@@ -30,6 +30,7 @@ export const DEFAULT_EXAM_SETTINGS: Required<ExamAdvancedSettings> = {
   notificationEmails: [],
   mobileMonitoring: "off",
   laptopOnly: false,
+  responseSheetExplanation: false,
 };
 
 export function applySystemExamSettingLocks(

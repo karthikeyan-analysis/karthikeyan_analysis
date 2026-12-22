@@ -11,10 +11,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { Video, PlayCircle, Radio, Award, Zap } from "lucide-react";
+import { Video, PlayCircle, Radio, Award, Zap, Lock } from "lucide-react";
 import { subscribeToLiveClassesForStudentBatch } from "../../features/liveClasses/liveClassApi";
 import { liveClassStatusLabel } from "../../features/liveClasses/liveClassAvailability";
 import type { LiveClass } from "../../features/liveClasses/types";
+import { formatClassWindow, formatClock, isJoinLocked } from "../../features/liveClasses/classSchedule";
 
 function statusBadgeVariant(status: LiveClass["status"]): "default" | "secondary" | "outline" {
   if (status === "active") return "default";
@@ -30,6 +31,12 @@ export default function LiveClasses() {
   const [classes, setClasses] = useState<LiveClass[]>([]);
   const [loading, setLoading] = useState(true);
   const [subjectFilter, setSubjectFilter] = useState(subjectParam || "all");
+  // Re-check the join lock every 20 s so it unlocks at the scheduled time.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 20_000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     if (subjectParam) {
@@ -157,6 +164,11 @@ export default function LiveClasses() {
                       <p className="truncate font-medium text-slate-900">{cls.name}</p>
                     </div>
                     <p className="mt-1 text-xs text-slate-500">{cls.subject}</p>
+                    {cls.scheduledAt && cls.status !== "ended" ? (
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {formatClassWindow(cls.scheduledAt, cls.scheduledEndAt)}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     {cls.liveTestId && cls.liveTestId !== "none" && (cls.liveTestStartedAt || (cls as any).liveTestActive) && cls.status === "active" ? (
@@ -170,6 +182,12 @@ export default function LiveClasses() {
                       </Button>
                     ) : null}
                     {cls.status !== "ended" ? (
+                      isJoinLocked(cls, nowTick) ? (
+                        <Button size="sm" variant="secondary" disabled title="The Join Class button unlocks at the scheduled start time">
+                          <Lock className="mr-1 h-3.5 w-3.5" />
+                          Join Class (Available at {formatClock(cls.scheduledAt!)})
+                        </Button>
+                      ) : (
                       <Button
                         size="sm"
                         className="bg-indigo-600 hover:bg-indigo-700"
@@ -177,6 +195,7 @@ export default function LiveClasses() {
                       >
                         {cls.status === "active" ? "Join class" : "Enter lobby"}
                       </Button>
+                      )
                     ) : cls.recordingStatus === "ready" ? (
                       <Button
                         size="sm"

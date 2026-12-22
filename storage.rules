@@ -46,6 +46,16 @@ service firebase.storage {
       allow write: if true;
     }
 
+    // Student worksheet answers: only the owner uploads photos into their own folder.
+    match /worksheetAnswers/{worksheetId}/{uid}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.size < 6 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
     match /{allPaths=**} {
       allow read: if true;
       allow write: if isAdmin();

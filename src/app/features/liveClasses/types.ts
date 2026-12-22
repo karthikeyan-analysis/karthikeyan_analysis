@@ -29,6 +29,13 @@ export interface LiveClass {
   status: LiveClassStatus;
   /** Informational only — the meeting only actually opens when a host/co-host joins. */
   scheduledAt?: string;
+  /** Planned end of the class (ISO), shown on schedules. */
+  scheduledEndAt?: string;
+  /**
+   * "Student Video Option": "mandatory" = student camera turns on automatically
+   * (the default, same as before), "optional" = student chooses.
+   */
+  studentVideo?: "mandatory" | "optional";
   activeSince?: string;
   endedAt?: string;
   /** Presence doc id (uid) currently pinned/forced full-screen for every student. */

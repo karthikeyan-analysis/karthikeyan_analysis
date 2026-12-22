@@ -29,6 +29,8 @@ import SelectBatchPage from "./pages/student/SelectBatchPage";
 import LiveClasses from "./pages/student/LiveClasses";
 import LiveClassJoin from "./pages/student/LiveClassJoin";
 import LiveClassRecording from "./pages/student/LiveClassRecording";
+import StudentWorksheets from "./pages/student/Worksheets";
+import WorksheetTake from "./pages/student/WorksheetTake";
 
 const LiveClassRoom = lazy(() => import("./pages/admin/LiveClassRoom"));
 
@@ -223,6 +225,7 @@ export const router = createBrowserRouter([
       { index: true, ...page(() => import("./pages/admin/Dashboard")) },
       { path: "batches", ...page(() => import("./pages/admin/BatchManagement")) },
       { path: "students", ...page(() => import("./pages/admin/StudentManagement")) },
+      { path: "students/:id/report", ...page(() => import("./pages/admin/StudentReportPage")) },
       { path: "enrollments", ...page(() => import("./pages/admin/EnrollmentManagement")) },
       { path: "media", ...page(() => import("./pages/admin/MediaManager")) },
       { path: "tests", ...page(() => import("./pages/admin/ExamManagement")) },
@@ -238,6 +241,10 @@ export const router = createBrowserRouter([
       { path: "live-tests", ...page(() => import("./pages/admin/ConductLiveTest")) },
       { path: "live-classes/:id/attendance", ...page(() => import("./pages/admin/LiveClassAttendance")) },
       { path: "live-classes/:id/recording", element: <LiveClassRecording /> },
+      { path: "worksheets", ...page(() => import("./pages/admin/WorksheetManagement")) },
+      { path: "worksheets/new", ...page(() => import("./pages/admin/WorksheetEditor")) },
+      { path: "worksheets/:id/edit", ...page(() => import("./pages/admin/WorksheetEditor")) },
+      { path: "worksheets/:id/submissions", ...page(() => import("./pages/admin/WorksheetSubmissions")) },
       { path: "tests/new", ...page(() => import("./pages/admin/ExamCreatePage")) },
       {
         path: "tests/:id",
@@ -330,6 +337,8 @@ export const router = createBrowserRouter([
       { path: "video/:id", element: <VideoPlayer /> },
       { path: "tests", element: <TestSchedule /> },
       { path: "live-classes", element: <LiveClasses /> },
+      { path: "worksheets", element: <StudentWorksheets /> },
+      { path: "worksheets/:id", element: <WorksheetTake /> },
       { path: "live-classes/:id/recording", element: <LiveClassRecording /> },
     ],
   },

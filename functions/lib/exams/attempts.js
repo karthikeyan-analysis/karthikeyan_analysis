@@ -228,6 +228,13 @@ exports.getExamAnswerKeys = (0, https_1.onCall)({ cors: true, invoker: "public" 
         reason: null,
         keys: keys.docs
             .filter((d) => typeof d.data().correctIndex === "number")
-            .map((d) => ({ id: d.id, correctIndex: d.data().correctIndex })),
+            .map((d) => ({
+            id: d.id,
+            correctIndex: d.data().correctIndex,
+            // Optional "Add Explanation" text; only released together with the answer keys.
+            ...(typeof d.data().explanation === "string" && d.data().explanation
+                ? { explanation: d.data().explanation }
+                : {}),
+        })),
     };
 });

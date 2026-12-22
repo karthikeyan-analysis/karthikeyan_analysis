@@ -105,6 +105,7 @@ function StudentCallInner({
 
   const isMicOn = useObservableAsValue(mic.isBroadcasting$, false);
   const isCameraOn = useObservableAsValue(camera.isBroadcasting$, false);
+  const videoMandatory = cls.studentVideo !== "optional";
 
   const [doubts, setDoubts] = useState<LiveClassDoubt[]>([]);
   const [doubtText, setDoubtText] = useState("");
@@ -145,11 +146,14 @@ function StudentCallInner({
   // Mandatory Student Camera & Microphone Auto-Broadcasting
   useEffect(() => {
     if (isConnected) {
-      try {
-        camera.enableSource();
-        camera.startBroadcasting();
-      } catch (e) {
-        console.warn("Student camera auto-broadcast:", e);
+      // "Student Video Option": only force the camera on for Video ON (Mandatory).
+      if (videoMandatory) {
+        try {
+          camera.enableSource();
+          camera.startBroadcasting();
+        } catch (e) {
+          console.warn("Student camera auto-broadcast:", e);
+        }
       }
       try {
         mic.enableSource();
@@ -158,7 +162,7 @@ function StudentCallInner({
         console.warn("Student mic auto-broadcast:", e);
       }
     }
-  }, [isConnected, camera, mic]);
+  }, [isConnected, camera, mic, videoMandatory]);
 
   // Attendance: join when the call connects; leave on unmount / disconnect.
   useEffect(() => {
@@ -367,8 +371,34 @@ function StudentCallInner({
               <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold shadow-2xs">
                 <VideoIcon className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
                 <Mic className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
-                <span>Live Video & Audio Active (Mandatory)</span>
+                <span>
+                  {videoMandatory
+                    ? "Live Video & Audio Active (Mandatory)"
+                    : "Audio Active · Video is optional"}
+                </span>
               </div>
+              {!videoMandatory && (
+                <Button
+                  size="sm"
+                  variant={isCameraOn ? "default" : "outline"}
+                  onClick={() => {
+                    if (isCameraOn) {
+                      camera.stopBroadcasting();
+                      camera.disableSource();
+                    } else {
+                      camera.enableSource();
+                      camera.startBroadcasting();
+                    }
+                  }}
+                >
+                  {isCameraOn ? (
+                    <VideoIcon className="mr-1 h-4 w-4" />
+                  ) : (
+                    <VideoOff className="mr-1 h-4 w-4" />
+                  )}
+                  {isCameraOn ? "Turn camera off" : "Turn camera on"}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"

@@ -42,6 +42,7 @@ import { CopyGuestLinkButton } from "../../components/exams/CopyGuestLinkButton"
 import { ExamCloseToggleButton } from "../../components/exams/ExamCloseToggleButton";
 import { ExamLateAccessButton } from "../../components/exams/ExamLateAccessButton";
 import { OptimizeImagesButton } from "../../components/exams/OptimizeImagesButton";
+import ScheduleCalendar from "../../components/common/ScheduleCalendar";
 import { formatExamBatchLabel, getExamBatchIds, normalizeExamBatchFields } from "../../features/exams/examBatchUtils";
 import { deleteExamTest, listExamTestsForAdmin, updateExamTest } from "../../features/exams/examApi";
 import {
@@ -52,7 +53,7 @@ import {
 import type { ExamTest } from "../../features/exams/types";
 
 type TestSortKey = "newest" | "oldest" | "title" | "batch" | "subject" | "window" | "status" | "publish";
-type ViewMode = "list" | "grouped";
+type ViewMode = "list" | "grouped" | "calendar";
 
 export default function ExamManagement() {
   const { batches } = useData();
@@ -406,6 +407,16 @@ export default function ExamManagement() {
             <LayoutList className="w-4 h-4" />
             All tests
           </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("calendar")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition ${
+              viewMode === "calendar" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            <Calendar className="w-4 h-4" />
+            Calendar
+          </button>
         </div>
       </div>
 
@@ -468,6 +479,30 @@ export default function ExamManagement() {
         </Alert>
       ) : tests.length === 0 ? (
         <Card><CardContent className="pt-6 text-sm text-slate-500">No exams yet.</CardContent></Card>
+      ) : viewMode === "calendar" ? (
+        <ScheduleCalendar
+          items={sortedTests}
+          getDate={(t) => (t.startAt ? new Date(t.startAt) : null)}
+          dotLabel="Test scheduled"
+          emptyText="No test on this day"
+          renderItem={(t) => (
+            <div className="flex items-center justify-between gap-2 rounded-lg border bg-slate-50 px-3 py-2">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium">{t.title}</div>
+                <div className="text-xs text-slate-500">
+                  {t.subject || "—"} · {t.durationMinutes} min ·{" "}
+                  {new Date(t.startAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                  {t.endAt ? ` – ${new Date(t.endAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : ""}
+                </div>
+              </div>
+              <div className="flex shrink-0 gap-1">
+                <Button size="icon" variant="ghost" title="Edit" onClick={() => navigate(`/admin/tests/${t.id}/settings`)}>
+                  <Edit2 className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+        />
       ) : viewMode === "grouped" ? (
         /* ── Grouped by batch ── */
         <div className="space-y-3">

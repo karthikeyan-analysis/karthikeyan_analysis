@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useData } from "../../context/DataContext";
 import type { Student } from "../../context/DataContext";
 import { Button } from "../../components/ui/button";
@@ -55,6 +55,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Filter,
+  FileBarChart,
 } from "lucide-react";
 import {
   Select,
@@ -2025,6 +2026,11 @@ function StudentRow({
       </TableCell>
       <TableCell className="text-right">
         <div className="flex justify-end gap-1">
+          <Button variant="ghost" size="icon" asChild title="Individual student report">
+            <Link to={`/admin/students/${student.id}/report`}>
+              <FileBarChart className="w-4 h-4" />
+            </Link>
+          </Button>
           <Dialog
             open={editingStudent?.id === student.id}
             onOpenChange={(open) => !open && onReset()}
