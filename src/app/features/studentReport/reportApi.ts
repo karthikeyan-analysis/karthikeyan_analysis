@@ -90,7 +90,11 @@ export async function loadStudentReport(params: {
       }
     }),
   );
-  const tests = withinRange(buildTestRows(myTests, attemptByTest), from, to);
+  // A test that is still open (or not started) is not an absence yet.
+  const counted = myTests.filter(
+    (t) => attemptByTest[t.id]?.status === "submitted" || new Date(t.endAt).getTime() < now,
+  );
+  const tests = withinRange(buildTestRows(counted, attemptByTest), from, to);
 
   // ── Recorded sessions + study material ──────────────────────────────────
   const myVideos = params.videos.filter((v) => visibleToBatches(v, batchIds, rid));

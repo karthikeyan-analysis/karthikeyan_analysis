@@ -1,4 +1,5 @@
 import type { ExamQuestionPrivate, ExamQuestionPublic, ExamTest } from "./types";
+import { richTextToHtml } from "./richText";
 import { formatPartLabel } from "./examScoring";
 
 function escapeHtml(input: string) {
@@ -78,7 +79,7 @@ export function buildAdminPreviewHtml({ test, questions, keys, withExplanations 
       <div class="question-header">
         <div>
           <div class="question-no">Question ${index + 1}</div>
-          <div class="question-text">${escapeHtml(question.text || "").replaceAll("\n", "<br />")}</div>
+          <div class="question-text">${richTextToHtml(question.text || "")}</div>
         </div>
         <div class="marks">${escapeHtml(String(question.marks || 0))} mark${Number(question.marks || 0) === 1 ? "" : "s"}</div>
       </div>

@@ -194,6 +194,10 @@ export const realtimeProxy = onRequest(
         if (isLiveTestSession) {
           const userSnap = await db.collection("users").doc(uid).get();
           const adminSnap = await db.collection("admins").doc(uid).get();
+          if (userSnap.data()?.role === "mentor") {
+            res.status(403).send("Mentors can't join live test sessions.");
+            return;
+          }
           const userDoc = userSnap.data();
           const adminDoc = adminSnap.data();
           const isAdminCaller =

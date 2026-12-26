@@ -20,7 +20,8 @@ import {
   deleteField,
 } from "firebase/firestore";
 import { deleteObject, ref as storageRef } from "firebase/storage";
-import { db, storage } from "../../config/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth, db, storage } from "../../config/firebase";
 import { deleteStudentProfileImage } from "../features/students/studentPhotoStorage";
 import {
   mergeBatchEnrollment,
@@ -46,8 +47,15 @@ export interface Student {
   studentId: string;
   name: string;
   email: string;
+  /** Admission date, yyyy-mm-dd. */
   enrolledDate: string;
   status: "active" | "inactive";
+  /** Course the student joined, e.g. "TNPSC ASI & BHS". */
+  course?: string;
+  /** Admission time, HH:mm. */
+  admissionTime?: string;
+  /** Last day of the course, yyyy-mm-dd. */
+  validUntil?: string;
   /** Active / primary batch (legacy + switcher selection mirrored here). */
   batchId?: string;
   /** All batch enrollments for this email (one Google login). */
@@ -83,6 +91,12 @@ export interface ContentItem {
   batchId?: string; // Batch-specific content
   subject?: string;
   fileUrl?: string;
+  /** Class-wise listing: "Class – 01, Measures of Central Tendency, 14 Dec 2026". */
+  topic?: string;
+  classNo?: number;
+  classDate?: string;
+  uploadedBy?: string;
+  uploadedByName?: string;
 }
 
 export interface Video {
@@ -97,6 +111,11 @@ export interface Video {
   batchId?: string; // Batch-specific video
   subject?: string;
   videoUrl?: string;
+  topic?: string;
+  classNo?: number;
+  classDate?: string;
+  uploadedBy?: string;
+  uploadedByName?: string;
 }
 
 export interface Test {
@@ -140,11 +159,13 @@ interface DataContextType {
 
   content: ContentItem[];
   addContent: (item: Omit<ContentItem, "id" | "uploadDate">) => Promise<void>;
+  updateContent: (id: string, patch: Partial<ContentItem>) => Promise<void>;
   deleteContent: (id: string) => Promise<void>;
   getContentByBatch: (batchId: string) => ContentItem[];
 
   videos: Video[];
   addVideo: (video: Omit<Video, "id" | "uploadDate">) => Promise<void>;
+  updateVideo: (id: string, patch: Partial<Video>) => Promise<void>;
   deleteVideo: (id: string) => Promise<void>;
   getVideosByBatch: (batchId: string) => Video[];
 
@@ -193,11 +214,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // Load all data from Firestore on mount
+  // Load on mount, and again when someone signs in or out: notes, videos and
+  // tests are only readable when signed in, so the first load misses them.
   useEffect(() => {
+    let loadedFor: string | null | undefined;
     const loadData = async () => {
       try {
-        setLoading(true);
         await Promise.all([
           loadBatches(),
           loadStudents(),
@@ -212,7 +234,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    loadData();
+    return onAuthStateChanged(auth, (firebaseUser) => {
+      const uid = firebaseUser?.uid ?? null;
+      if (uid === loadedFor) return;
+      loadedFor = uid;
+      void loadData();
+    });
   }, []);
 
   const loadBatches = async () => {
@@ -369,6 +396,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         email: student.email.trim().toLowerCase(),
         enrolledDate:
           student.enrolledDate || new Date().toISOString().split("T")[0],
+        admissionTime: student.admissionTime || new Date().toTimeString().slice(0, 5),
         batchId: batchFields.batchId || undefined,
         batchIds: batchFields.batchIds.length ? batchFields.batchIds : undefined,
       };
@@ -541,6 +569,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const updateContent = async (id: string, patch: Partial<ContentItem>) => {
+    await updateDoc(doc(db, "content", id), patch);
+    setContent((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
   const deleteContent = async (id: string) => {
     try {
       const existingItem = content.find((c) => c.id === id);
@@ -584,6 +617,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       console.error("Error adding video:", error);
       throw error;
     }
+  };
+
+  const updateVideo = async (id: string, patch: Partial<Video>) => {
+    await updateDoc(doc(db, "videos", id), patch);
+    setVideos((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)));
   };
 
   const deleteVideo = async (id: string) => {
@@ -680,10 +718,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         getStudentsByBatch,
         content,
         addContent,
+        updateContent,
         deleteContent,
         getContentByBatch,
         videos,
         addVideo,
+        updateVideo,
         deleteVideo,
         getVideosByBatch,
         tests,

@@ -175,24 +175,29 @@ export default function ExamCompletion() {
     }
   };
 
+  const photo = (
+    <>
+      <CandidatePhoto photoURL={photoURL} name={candidateName} className="h-20 w-20" />
+      <div className="break-words text-sm font-bold text-sky-800 sm:text-center">{candidateName}</div>
+    </>
+  );
+
   const shell = (children: ReactNode) => (
     <div className={cn("min-h-screen flex flex-col bg-white", CBT_FONT)}>
-      <CbtLogoBar />
-      <div className="shrink-0 bg-slate-700 px-3 py-1 text-xs font-medium text-yellow-300">
+      {step === "exit" ? <div className="h-9 shrink-0 bg-[#0018f9]" /> : <CbtLogoBar />}
+      <div className={cn("shrink-0 bg-[#0c1b3d] px-3 py-1.5 text-xs font-bold text-yellow-300", step === "exit" && "hidden")}>
         {test?.title || "Assessment"}
       </div>
+      {step === "summary" ? (
+        <div className="flex shrink-0 justify-end border-b border-sky-200 bg-slate-50 px-6 py-2">
+          <div className="flex items-center gap-4">{photo}</div>
+        </div>
+      ) : null}
       <div className="flex-1 min-h-0 flex flex-col sm:flex-row">
         <div className="flex-1 min-w-0 p-4 sm:p-6">{children}</div>
-        {step !== "exit" ? (
+        {step === "feedback" || step === "loading" ? (
           <aside className="shrink-0 sm:w-[200px] flex sm:flex-col items-center gap-2 p-4 border-t sm:border-t-0 sm:border-l border-slate-200">
-            <CandidatePhoto
-              photoURL={photoURL}
-              name={candidateName}
-              className="h-20 w-20"
-            />
-            <div className="text-sm font-bold text-sky-800 break-words sm:text-center">
-              {candidateName}
-            </div>
+            {photo}
           </aside>
         ) : null}
       </div>
@@ -339,7 +344,8 @@ export default function ExamCompletion() {
 
         <div className="mt-6 flex flex-col items-center gap-4">
           <Button
-            className="bg-blue-700 px-6 hover:bg-blue-800 text-white"
+            size="lg"
+            className="bg-[#0a3fd0] px-10 text-base font-bold hover:bg-[#0833ab] text-white"
             onClick={() => navigate(`/student/tests/${testId}/response-sheet`)}
           >
             <Download className="mr-2 h-4 w-4" />
@@ -376,14 +382,15 @@ export default function ExamCompletion() {
 
   // ── Exit ──
   return shell(
-    <div className="mx-auto mt-10 max-w-sm space-y-6 rounded bg-slate-100 px-6 py-8 text-center text-sm text-slate-900">
+    <div className="mx-auto mt-10 max-w-md">
+    <div className="space-y-6 rounded bg-slate-100 px-6 py-8 text-center text-sm text-slate-900">
       <div>
         <p>You have successfully completed the</p>
         <p>Assessment</p>
       </div>
       <p>Please click on the below button to Exit.</p>
       <Button
-        className="bg-sky-500 hover:bg-sky-600 text-white"
+        className="bg-sky-500 text-white ring-2 ring-red-600 ring-offset-2 hover:bg-sky-600"
         onClick={() => {
           try {
             sessionStorage.removeItem(cbtSummaryStorageKey(testId, uid));
@@ -393,6 +400,10 @@ export default function ExamCompletion() {
       >
         Exit Assessment
       </Button>
+    </div>
+      <p lang="ta" className="mt-4 rounded-xl bg-sky-200 px-5 py-4 text-sm font-medium text-slate-900">
+        கணினி திரையை விட்டு வெளியேற “Exit Assessment” என்பதைக் க்ளிக் செய்யவும்.
+      </p>
     </div>,
   );
 }

@@ -100,7 +100,7 @@ export interface WorksheetDraftIssue {
 export function validateWorksheetForPublish(
   ws: Pick<
     Worksheet,
-    "title" | "subject" | "batchIds" | "durationMinutes" | "startAtMs" | "endAtMs" | "questions"
+    "title" | "subject" | "batchIds" | "durationMinutes" | "startAtMs" | "endAtMs" | "questions" | "questionPaperUrl"
   >,
 ): WorksheetDraftIssue[] {
   const issues: WorksheetDraftIssue[] = [];
@@ -115,7 +115,8 @@ export function validateWorksheetForPublish(
   }
   if (!ws.questions.length) issues.push({ field: "questions", message: "Add at least one question." });
   ws.questions.forEach((q, i) => {
-    if (!q.text.trim() && !q.imageUrl) {
+    // With an attached question paper the wording lives in the PDF.
+    if (!q.text.trim() && !q.imageUrl && !ws.questionPaperUrl) {
       issues.push({ field: `q${i}`, message: `Question ${i + 1} is empty.` });
     }
     if (!(q.marks > 0)) {
@@ -123,6 +124,23 @@ export function validateWorksheetForPublish(
     }
   });
   return issues;
+}
+
+/**
+ * Makes the list `count` long. Extra rows are blank; when shrinking, only
+ * blank rows at the end are removed, so typed questions are never lost.
+ */
+export function resizeQuestions<T extends Pick<WorksheetQuestion, "text" | "imageUrl">>(
+  questions: T[],
+  count: number,
+  blank: () => T,
+): T[] {
+  if (!Number.isFinite(count) || count < 0) return questions;
+  const target = Math.min(100, Math.floor(count));
+  const out = [...questions];
+  while (out.length < target) out.push(blank());
+  while (out.length > target && !out[out.length - 1].text.trim() && !out[out.length - 1].imageUrl) out.pop();
+  return out;
 }
 
 /** Combine a date (yyyy-mm-dd) and time (HH:mm) in the browser's zone. */

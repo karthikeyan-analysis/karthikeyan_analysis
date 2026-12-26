@@ -37,11 +37,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { Import, Plus, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, HelpCircle, Layers, Plus, RefreshCw, Save, Sparkles, Trash2, Trophy, X } from "lucide-react";
 import AiQuestionAssistant from "../../components/exams/AiQuestionAssistant";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/ui/sheet";
 import type { AiSuggestedQuestion } from "../../features/exams/aiAssistantApi";
 import { ImportQuestionsDialog } from "../../components/exams/ImportQuestionsDialog";
+import AddQuestionPanel, { type NewQuestionInput } from "../../components/exams/AddQuestionPanel";
+import PartProgressPanel from "../../components/exams/PartProgressPanel";
+import QuestionText from "../../components/exams/QuestionText";
+import { KaButton, KaPanel } from "../../components/ka/ui";
+import { orderAndNumber } from "../../features/exams/structureUtils";
+import { useData } from "../../context/DataContext";
+import { formatExamBatchLabel } from "../../features/exams/examBatchUtils";
 
 type EditorQuestion = {
   localId: string;
@@ -183,10 +190,12 @@ export default function ExamQuestionsPage() {
   const [savingDefaultMarks, setSavingDefaultMarks] = useState(false);
   const [savedSnapshots, setSavedSnapshots] = useState<Record<string, string>>({});
   const [importOpen, setImportOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const { batches } = useData();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [aiOpen, setAiOpen] = useState<boolean>(() => {
     const saved = localStorage.getItem(AI_OPEN_KEY);
-    return saved != null ? saved === "1" : window.matchMedia("(min-width: 1536px)").matches;
+    return saved === "1";
   });
   const [aiWidth, setAiWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem(AI_WIDTH_KEY));
@@ -700,6 +709,67 @@ export default function ExamQuestionsPage() {
 
   const canImport = test?.status === "draft";
 
+  /**
+   * Saves questions from the "Add Questions" panel (or updates `replaceId`),
+   * renumbering part by part so numbering stays in order.
+   */
+  const addFromPanel = async (items: NewQuestionInput[], replaceId?: string): Promise<string[] | null> => {
+    if (hasUnsavedQuestions) {
+      alert("Click Save All first. You have unsaved question changes below.");
+      return null;
+    }
+    try {
+      const ids = items.map((_, i) => (replaceId && i === 0 ? replaceId : newExamQuestionId(testId)));
+      const fresh: ExamQuestionPublic[] = await Promise.all(
+        items.map(async (item, i) => {
+          const previous = questions.find((q) => q.id === ids[i]);
+          const imageUrl = item.imageFile
+            ? await uploadQuestionImage({ testId, questionId: ids[i], file: item.imageFile })
+            : item.imageUrl || previous?.imageUrl || "";
+          return {
+            id: ids[i],
+            questionNo: 0,
+            text: item.text,
+            imageUrl,
+            options: item.options,
+            marks: item.marks,
+            ...(isMultiPart && item.partId ? { partId: item.partId } : {}),
+          };
+        }),
+      );
+      const byId = new Map(fresh.map((q) => [q.id, q]));
+      const merged = [...questions.map((q) => byId.get(q.id) || q), ...fresh.filter((q) => !questions.some((x) => x.id === q.id))];
+      const numbered = orderAndNumber(merged, isMultiPart ? test!.parts : undefined);
+
+      await saveQuestionsBatch({
+        testId,
+        items: numbered.map(({ id, ...publicData }) => {
+          const at = ids.indexOf(id);
+          const item = at >= 0 ? items[at] : null;
+          return {
+            questionId: id,
+            publicData: JSON.parse(JSON.stringify(publicData)),
+            privateData:
+              item && item.correctIndex != null
+                ? { correctIndex: item.correctIndex, explanation: item.explanation }
+                : undefined,
+          };
+        }),
+        testUpdates: {
+          totalQuestions: numbered.length,
+          totalMarks: numbered.reduce((sum, q) => sum + (q.marks || 0), 0),
+          ...(isMultiPart && test?.parts ? { parts: recomputePartTotals(test.parts, numbered) } : {}),
+        },
+      });
+      await loadData();
+      return ids;
+    } catch (e: any) {
+      console.error(e);
+      alert(e?.message || "Could not save the question.");
+      return null;
+    }
+  };
+
   const openImport = () => {
     // Importing reloads the list, which would discard unsaved edits.
     if (editorQuestions.some((q) => savedSnapshots[q.localId] !== editorSnapshot(q))) {
@@ -973,57 +1043,110 @@ export default function ExamQuestionsPage() {
         </Sheet>
       ) : null}
 
-      <div className="min-h-[calc(100vh-8rem)] min-w-0 flex-1 space-y-6">
+      <div className="min-h-[calc(100vh-8rem)] min-w-0 flex-1 space-y-4">
       <ExamWizardStepper current={2} testId={testId} />
+
+      {test ? (
+        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[#DCD3FA] bg-gradient-to-r from-ka-lav to-[#F7F5FF] p-4">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-ka-purple text-white">
+            <Layers className="h-6 w-6" />
+          </span>
+          <div className="min-w-48 flex-1">
+            <p className="mb-1 inline-block rounded-md bg-ka-purple px-2 py-0.5 text-[10px] font-bold text-white">CBT Admin Portal</p>
+            <h2 className="text-lg font-extrabold text-ka-ink">Step 2 – Add Questions</h2>
+            <p className="text-xs text-slate-600">Choose test structure, set question count and add questions.</p>
+          </div>
+          <div className="rounded-xl border border-[#E6E2F6] bg-white px-4 py-2 text-xs">
+            <p className="font-bold text-ka-ink">Test : {test.title}</p>
+            <p className="text-slate-600">Batch : {formatExamBatchLabel(test, batches)}</p>
+          </div>
+          <div className="flex divide-x divide-slate-200 rounded-xl bg-white px-2 py-2 shadow-sm">
+            {(
+              [
+                [HelpCircle, "Total Questions", editorQuestions.length],
+                [Trophy, "Total Marks", totals.totalMarks],
+                [Layers, "Total Parts", isMultiPart ? test.parts!.length : 1],
+              ] as const
+            ).map(([Icon, label, value]) => (
+              <div key={label} className="flex items-center gap-2 px-3">
+                <Icon className="h-6 w-6 text-ka-purple" />
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-600">{label}</p>
+                  <p className="text-lg font-extrabold leading-tight text-ka-ink">{value}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {aiOpen ? null : (
         <button
           type="button"
           onClick={() => setAiPanelOpen(true)}
-          className="group flex w-full items-center gap-3 rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 via-white to-violet-50 px-4 py-3 text-left shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+          className="flex w-full items-center gap-3 rounded-xl border border-[#DCD3FA] bg-white px-4 py-2 text-left hover:border-ka-purple"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white">
-            <Sparkles className="h-5 w-5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-slate-900">Draft questions with AI</span>
-            <span className="block truncate text-xs text-slate-500">
-              Chat with ChatGPT, review suggested questions and answers, and add them in one click.
-            </span>
-          </span>
-          <span className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-indigo-700">
-            Open assistant
-          </span>
+          <Sparkles className="h-4 w-4 text-ka-purple" />
+          <span className="flex-1 text-xs font-semibold text-slate-700">Draft questions with AI — review the suggestions and add them in one click.</span>
+          <span className="rounded-lg bg-ka-purple px-3 py-1 text-xs font-bold text-white">Open assistant</span>
         </button>
       )}
 
       {test ? (
-        <TestStructurePanel
-          test={test}
-          addedByPart={addedByPart}
-          totalAdded={editorQuestions.length}
-          disabled={savingAll}
-          onSaved={(updates) => setTest((prev) => (prev ? { ...prev, ...updates } : prev))}
-        />
+        <div className="grid items-start gap-4 2xl:grid-cols-2 xl:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+            <TestStructurePanel
+              test={test}
+              addedByPart={addedByPart}
+              totalAdded={editorQuestions.length}
+              disabled={savingAll}
+              onSaved={(updates) => setTest((prev) => (prev ? { ...prev, ...updates } : prev))}
+            />
+            <div className="flex justify-between gap-3">
+              <KaButton variant="outline" size="lg" icon={ArrowLeft} onClick={() => navigate(`/admin/tests/${testId}/settings?step=basics`)}>
+                Back
+              </KaButton>
+              <KaButton size="lg" onClick={goNext} disabled={editorQuestions.length === 0}>
+                Save & Next <ArrowRight className="h-4 w-4" />
+              </KaButton>
+            </div>
+          </div>
+          <div className="min-w-0 space-y-4">
+            <AddQuestionPanel
+              parts={isMultiPart ? test.parts : undefined}
+              savedCount={questions.length}
+              marksForPart={marksForPart}
+              disabled={savingAll}
+              canImport={canImport}
+              onImport={openImport}
+              onPreview={() => setPreviewOpen(true)}
+              onSave={addFromPanel}
+            />
+            <PartProgressPanel
+              parts={isMultiPart ? test.parts! : undefined}
+              addedByPart={addedByPart}
+              totalAdded={editorQuestions.length}
+              plannedTotal={test.plannedQuestions}
+            />
+          </div>
+        </div>
       ) : null}
 
-      <Card className="border-indigo-100 bg-indigo-50/40">
-        <CardContent className="pt-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <QuestionMarksSelect
-              value={testDefaultMarks}
-              onChange={(v) => void updateTestDefaultMarks(v)}
-              label="Default marks per question"
-              hint="New questions and pasted uploads use this value. Change individual questions below if needed."
-              disabled={savingDefaultMarks}
-              id="exam-default-marks"
-            />
-            {savingDefaultMarks ? (
-              <span className="text-xs text-slate-500">Saving default…</span>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h3 className="text-base font-extrabold text-ka-ink">All Questions ({editorQuestions.length})</h3>
+        <div className="flex items-end gap-3">
+          <QuestionMarksSelect
+            value={testDefaultMarks}
+            onChange={(v) => void updateTestDefaultMarks(v)}
+            label="Default marks per question"
+            disabled={savingDefaultMarks}
+            id="exam-default-marks"
+          />
+          <KaButton variant="outline" onClick={() => addQuestion(isMultiPart ? test?.parts?.[0]?.id : undefined)}>
+            <Plus className="h-4 w-4" /> Add blank card
+          </KaButton>
+        </div>
+      </div>
 
       {editorQuestions.length === 0 ? (
         <Card>
@@ -1074,53 +1197,52 @@ export default function ExamQuestionsPage() {
         </div>
       )}
 
-      <div className="sticky bottom-4">
-        <div className="mx-auto max-w-3xl rounded-xl border border-slate-200 bg-white/95 backdrop-blur px-3 py-3 shadow-sm">
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button
-              className="bg-indigo-600 hover:bg-indigo-700"
-              onClick={() => addQuestion(isMultiPart ? test?.parts?.[0]?.id : undefined)}
-            >
-              <Plus className="w-4 h-4 mr-2" />
-              Add Question
-            </Button>
-            <Button
-              variant="outline"
-              onClick={openImport}
-              disabled={!canImport || savingAll}
-            >
-              <Import className="w-4 h-4 mr-2" />
-              Import from Existing Tests
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => void saveAll()}
-              disabled={savingAll || editorQuestions.length === 0}
-            >
-              <Save className="w-4 h-4 mr-2" />
-              {savingAll ? (saveProgress || "Saving...") : "Save All"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => navigate(`/admin/tests/${testId}/settings?step=basics`)}
-            >
-              Back
-            </Button>
-            <Button
-              className="bg-indigo-600 hover:bg-indigo-700"
-              onClick={goNext}
-              disabled={editorQuestions.length === 0}
-            >
-              Next: Settings
-            </Button>
-          </div>
-          <div className="mt-2 text-center text-[11px] text-slate-500">
-            {editorQuestions.length} question{editorQuestions.length === 1 ? "" : "s"} •{" "}
-            {test?.totalMarks || 0} marks
-            {canImport ? null : " • Import is available only for draft tests"}
+      {hasUnsavedQuestions ? (
+        <div className="sticky bottom-4 z-20">
+          <div className="mx-auto flex max-w-xl flex-wrap items-center justify-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-3 shadow-md">
+            <span className="text-xs font-bold text-amber-900">You have unsaved question changes.</span>
+            <KaButton icon={Save} onClick={() => void saveAll()} disabled={savingAll}>
+              {savingAll ? saveProgress || "Saving..." : "Save All"}
+            </KaButton>
           </div>
         </div>
-      </div>
+      ) : null}
+
+      {previewOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setPreviewOpen(false)}>
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white" onClick={(e) => e.stopPropagation()}>
+            <KaPanel
+              tone="navy"
+              title={`Preview – ${test?.title || ""}`}
+              className="flex max-h-[85vh] flex-col border-0"
+              bodyClassName="overflow-y-auto"
+              action={
+                <button type="button" aria-label="Close preview" onClick={() => setPreviewOpen(false)}>
+                  <X className="h-5 w-5" />
+                </button>
+              }
+            >
+              <ol className="space-y-4">
+                {questions.map((q, i) => (
+                  <li key={q.id} className="border-b border-slate-100 pb-3 text-sm">
+                    <p className="whitespace-pre-wrap font-semibold">
+                      {i + 1}. <QuestionText text={q.text} />
+                    </p>
+                    {q.imageUrl ? <img src={q.imageUrl} alt="" className="mt-2 max-h-60 rounded border" /> : null}
+                    <ul className="mt-1 space-y-0.5">
+                      {q.options.map((o, j) => (
+                        <li key={j}>
+                          <b>{String.fromCharCode(65 + j)}.</b> {o}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+            </KaPanel>
+          </div>
+        </div>
+      ) : null}
 
       {importOpen && test ? (
         <ImportQuestionsDialog

@@ -4,6 +4,7 @@ import type {
   ExamQuestionPublic,
   ExamTest,
 } from "./types";
+import { richTextToHtml } from "./richText";
 import type { ResolvedParticipant } from "./participantUtils";
 import { getStudentPhotoDisplayCandidates } from "../students/studentPhotoUrl";
 import { formatPartLabel } from "./examScoring";
@@ -192,7 +193,7 @@ export function buildResponseSheetHtml({
     const hasText = q.text && q.text.trim().length > 0;
     const qHeadHtml = hasText
       ? `<div class="q-head">
-          <div class="q-title">Q${idx + 1}. ${escapeHtml(q.text)}</div>
+          <div class="q-title">Q${idx + 1}. ${richTextToHtml(q.text)}</div>
           <div class="q-meta">
             <span>${q.marks} mark${Number(q.marks || 0) === 1 ? "" : "s"}</span>
             <span class="status status-${status.toLowerCase()}">${status}</span>

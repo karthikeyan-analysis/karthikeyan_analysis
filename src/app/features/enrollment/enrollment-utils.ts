@@ -242,7 +242,8 @@ export async function saveBatchEnrollmentConfig(
 // Used by direct batch links and as the starting text for new scheduled forms.
 // ─────────────────────────────────────────────────────────────
 
-const DEFAULT_DECLARATION_DOC_ID = "__default_declaration__";
+// Not "__name__": Firestore reserves ids wrapped in double underscores.
+const DEFAULT_DECLARATION_DOC_ID = "default_declaration";
 
 export async function getDefaultDeclarationTerms(): Promise<string[] | null> {
   try {

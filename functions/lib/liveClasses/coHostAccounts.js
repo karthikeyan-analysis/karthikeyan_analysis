@@ -34,6 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.resetCoHostPassword = exports.deleteCoHost = exports.createCoHost = void 0;
+exports.assertFullAdmin = assertFullAdmin;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 async function assertFullAdmin(uid) {
@@ -46,11 +47,11 @@ async function assertFullAdmin(uid) {
     const adm = adminSnap.data();
     const isAdmin = user?.role === "admin" || adm?.role === "admin";
     if (!isAdmin) {
-        throw new https_1.HttpsError("permission-denied", "Only admins can manage co-hosts.");
+        throw new https_1.HttpsError("permission-denied", "Only admins can manage staff accounts.");
     }
     // Co-host accounts cannot create/delete other co-hosts.
     if (adm?.kind === "cohost" || user?.adminKind === "cohost") {
-        throw new https_1.HttpsError("permission-denied", "Co-hosts cannot manage other co-host accounts.");
+        throw new https_1.HttpsError("permission-denied", "Co-hosts cannot manage staff accounts.");
     }
 }
 function validateCredentials(name, email, password) {

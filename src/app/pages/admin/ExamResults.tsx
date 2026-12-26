@@ -17,7 +17,27 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table";
-import { CheckCircle2, Download, Loader2, Send, Trash2 } from "lucide-react";
+import {
+  ArrowRight,
+  BarChart3,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  PieChart,
+  Send,
+  Target,
+  Trash2,
+  Trophy,
+  Users,
+  XCircle,
+} from "lucide-react";
+import { KaBadge, KaButton, KaEmpty, KaPanel } from "../../components/ka/ui";
+import { downloadResponseSheetPdf, safeResponseSheetFileName } from "../../features/exams/responseSheetPdf";
+import { questionStats, scoreBands, sectionStats } from "../../features/exams/resultAnalysis";
+import { plainText } from "../../features/exams/richText";
+import bannerImage from "../../../banner.jpeg";
 import {
   approveRejoinForAdmin,
   deleteAttemptsForAdmin,
@@ -42,7 +62,7 @@ import {
 import { formatExamBatchLabel } from "../../features/exams/examBatchUtils";
 import { formatPartLabel } from "../../features/exams/examScoring";
 import { resultSummary } from "../../features/exams/resultSummary";
-import { downloadResultPdf, topRanked } from "../../features/exams/resultPdf";
+import { downloadResultPdf } from "../../features/exams/resultPdf";
 import {
   computeThreeSectionBreakdown,
   resolveThreeSections,
@@ -109,6 +129,9 @@ export default function ExamResults() {
   const [attempts, setAttempts] = useState<ExamAttempt[]>([]);
   const [questions, setQuestions] = useState<ExamQuestionPublic[]>([]);
   const [keys, setKeys] = useState<ExamQuestionPrivate[] | null>(null);
+  const [tab, setTab] = useState<"ranks" | "subject" | "question" | "performance">("ranks");
+  const [showAll, setShowAll] = useState(false);
+  const [sheetUid, setSheetUid] = useState<string | null>(null);
 
   useEffect(() => {
     if (!testId) return;
@@ -176,7 +199,6 @@ export default function ExamResults() {
       })),
     [threeSectionRows],
   );
-  const top5 = useMemo(() => topRanked(pdfRows, 5), [pdfRows]);
 
   const exportResultPdf = async () => {
     if (!test) return;
@@ -335,7 +357,7 @@ export default function ExamResults() {
             partSubject: part?.subject || "",
             questionNo: questionIndexById.get(q.id) ?? "",
             questionId: q.id,
-            questionText: q.text || "",
+            questionText: plainText(q.text || ""),
             marks: asNumberOrEmpty(q.marks),
             optionCount: q.options?.length ?? "",
             selectedIndex: selected ?? "",
@@ -550,6 +572,24 @@ export default function ExamResults() {
     }
   };
 
+  const downloadSheet = async (attempt: ExamAttempt) => {
+    if (!test) return;
+    const participant = resolveAttemptParticipant(attempt, students);
+    const name = safeResponseSheetFileName(`${test.title}-${participant.name || participant.email || attempt.uid}-response-sheet`);
+    setSheetUid(attempt.uid);
+    try {
+      await downloadResponseSheetPdf(
+        { test, attempt, questions, keys, participant, bannerImage, photoURL: participant.photoURL, generatedBy: "admin" },
+        `${name}.pdf`,
+      );
+    } catch (e) {
+      console.error(e);
+      alert("Could not create the response sheet.");
+    } finally {
+      setSheetUid(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="text-sm text-slate-500 flex items-center gap-2">
@@ -567,132 +607,157 @@ export default function ExamResults() {
     );
   }
 
+  const submittedAttempts = attempts.filter((a) => a.status === "submitted");
+  const correctById = new Map<string, number>((keys || []).map((k) => [k.id, k.correctIndex]));
+  const ended = Boolean(test.manuallyClosedAt) || (test.endAt ? Date.parse(test.endAt) < Date.now() : false);
+  const upcoming = test.startAt ? Date.parse(test.startAt) > Date.now() : false;
+  const needsAttention = attempts.some((a) => a.status === "in_progress");
+  const maxScore = test.totalMarks || questions.reduce((sum, q) => sum + (q.marks || 0), 0);
+  const attemptByRank = new Map(threeSectionRows.map((r) => [r.rawAttempt.uid, r.rawAttempt]));
+  const topRows = threeSectionRows.filter((r) => r.status === "submitted").slice(0, 5);
+
+  const sections =
+    test.partsMode === "multi" && test.parts?.length
+      ? [...test.parts].sort((a, b) => a.order - b.order).map((part) => ({ id: part.id, label: formatPartLabel(part) }))
+      : [{ label: test.subject || test.title }];
+
+  const tiles = [
+    { label: "Students", value: summary.students, icon: Users, box: "bg-[#EAF2FF] border-[#BFD5FF]", color: "text-[#1D5FD6]" },
+    { label: "Submitted", value: summary.submitted, icon: CheckCircle2, box: "bg-[#EAF9EF] border-[#BDE9CB]", color: "text-[#16A34A]" },
+    { label: "Not Completed", value: summary.notCompleted, icon: XCircle, box: "bg-[#FEECEC] border-[#F9C4C4]", color: "text-[#DC2626]" },
+    { label: "Highest Score", value: summary.highestScore ?? "—", icon: Trophy, box: "bg-[#FFF6E5] border-[#F9DFA8]", color: "text-[#D97706]" },
+    { label: "Average Score", value: summary.averageScore ?? "—", icon: BarChart3, box: "bg-[#F3EEFF] border-[#DCCBFF]", color: "text-[#6D28D9]" },
+    { label: "Average %", value: summary.averagePercent == null ? "—" : `${summary.averagePercent}%`, icon: Target, box: "bg-[#E6F4FF] border-[#BCE0FB]", color: "text-[#0369A1]" },
+  ];
+
+  const tabs = [
+    { key: "ranks", label: "Rank List", icon: Trophy },
+    { key: "subject", label: "Subject Analysis", icon: BarChart3 },
+    { key: "question", label: "Question Analysis", icon: PieChart },
+    { key: "performance", label: "Performance Report", icon: FileText },
+  ] as const;
+
+  const th = "px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wide text-slate-600";
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-slate-900">Results</div>
-          <div className="text-xs text-slate-600 mt-1">
-            {test.title} • {batchName} • {test.subject}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ka-purple text-white">
+            <FileText className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-extrabold text-ka-ink">
+              Results – {test.title}
+              {test.subject ? ` (${test.subject})` : ""}
+            </h2>
+            <p className="text-xs text-slate-500">{batchName}</p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2 justify-end">
-          <Button
-            variant="outline"
-            onClick={() => navigate(`/admin/tests/${testId}/response-sheets`)}
-          >
-            <Download className="w-4 h-4 mr-2" />
-            Response PDFs
-          </Button>
-          <Button
-            variant="outline"
-            className="border-rose-200 text-rose-700 hover:bg-rose-50"
-            onClick={() => void clearResponses()}
-            disabled={clearingResponses || attempts.length === 0}
-          >
-            {clearingResponses ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Trash2 className="w-4 h-4" />
-            )}
-            <span className="ml-2">
-              {clearingResponses ? "Removing..." : "Remove Responses"}
-            </span>
-          </Button>
-          <Button
-            variant="outline"
-            className="border-red-200 text-red-700 hover:bg-red-50"
-            onClick={() => void exportResultPdf()}
-            disabled={threeSectionRows.length === 0}
-          >
-            <Download className="w-4 h-4" />
-            <span className="ml-2">Download Result (PDF)</span>
-          </Button>
-          <Button
-            className="bg-emerald-600 hover:bg-emerald-700"
-            onClick={() => void exportExcel()}
-            disabled={exporting}
-          >
-            {exporting ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
-            <span className="ml-2">Download Excel</span>
-          </Button>
-        </div>
+        {ended ? (
+          <KaBadge tone="green" className="bg-[#16A34A] px-3 py-1.5 text-xs text-white">
+            <CheckCircle2 className="h-4 w-4" /> Test Completed
+          </KaBadge>
+        ) : (
+          <KaBadge tone={upcoming ? "purple" : "orange"} className="px-3 py-1.5 text-xs">
+            {upcoming ? "Test Not Started" : "Test In Progress"}
+          </KaBadge>
+        )}
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {[
-          ["Students", summary.students],
-          ["Submitted", summary.submitted],
-          ["Not Completed", summary.notCompleted],
-          ["Highest Score", summary.highestScore ?? "—"],
-          ["Average Score", summary.averageScore ?? "—"],
-          [
-            "Average %",
-            summary.averagePercent == null ? "—" : `${summary.averagePercent}%`,
-          ],
-        ].map(([label, value]) => (
-          <div
-            key={String(label)}
-            className="rounded-lg border bg-white px-4 py-3 shadow-sm"
-          >
-            <div className="text-xs text-slate-500">{label}</div>
-            <div className="text-2xl font-semibold text-slate-900">
-              {value}
-            </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {tiles.map((t) => (
+          <div key={t.label} className={`rounded-xl border px-3 py-3 text-center ${t.box}`}>
+            <t.icon className={`mx-auto h-6 w-6 ${t.color}`} />
+            <p className="mt-1 text-2xl font-extrabold leading-tight text-ka-ink">{t.value}</p>
+            <p className="text-xs font-bold text-slate-700">{t.label}</p>
           </div>
         ))}
       </div>
 
-      {top5.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Rank List (Top 5)</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-slate-50/80">
-                  <TableHead className="w-16">Rank</TableHead>
-                  <TableHead>Student</TableHead>
-                  <TableHead className="text-right">Score</TableHead>
-                  <TableHead className="text-right">Percentage</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {top5.map((r, i) => (
-                  <TableRow key={`${r.studentId}-${i}`}>
-                    <TableCell className="font-semibold">{r.rank}</TableCell>
-                    <TableCell>{r.studentName}</TableCell>
-                    <TableCell className="text-right font-medium text-emerald-700">
-                      {r.score}
-                      {r.maxMarks ? ` / ${r.maxMarks}` : ""}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {r.percentage == null ? "—" : `${r.percentage}%`}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-[13px] font-bold transition ${
+              tab === t.key ? "border-ka-purple bg-ka-purple text-white" : "border-[#DCD3FA] bg-ka-lav text-ka-ink hover:bg-[#E4DCFF]"
+            }`}
+          >
+            <t.icon className="h-4 w-4" />
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle>Attempts & Rankings</CardTitle>
-            <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
-          </div>
-          <Badge variant="outline" className="text-xs">
-            {threeSectionRows.length} total
-          </Badge>
-        </CardHeader>
-        <CardContent>
+      {tab === "ranks" && (
+        <>
+          <KaPanel
+            title="Rank List (Top 5)"
+            icon={Trophy}
+            tone="tint"
+            bodyClassName="p-0"
+            action={
+              <button type="button" className="flex items-center gap-1 text-xs font-bold text-ka-purple" onClick={() => setShowAll((v) => !v)}>
+                {showAll ? "Hide All Ranks" : "View All Ranks"} <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            }
+          >
+            {topRows.length === 0 ? (
+              <KaEmpty icon={Trophy} title="No submitted attempts yet" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-[#F6F4FD]">
+                    <tr>
+                      <th className={th}>Rank</th>
+                      <th className={th}>Student Name</th>
+                      <th className={th}>Score / {maxScore}</th>
+                      <th className={th}>Percentage</th>
+                      <th className={`${th} text-center`}>Response Sheet</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {topRows.map((r) => (
+                      <tr key={r.rawAttempt.uid}>
+                        <td className="px-3 py-2 font-extrabold text-ka-ink">{r.rank}</td>
+                        <td className="px-3 py-2 font-semibold">{r.studentName}</td>
+                        <td className="px-3 py-2 text-base font-extrabold text-[#15803D]">{r.grandTotalMarks}</td>
+                        <td className="px-3 py-2 font-bold">{r.percentage == null ? "—" : `${r.percentage}%`}</td>
+                        <td className="px-3 py-2 text-center">
+                          <KaButton
+                            size="sm"
+                            variant="blue"
+                            icon={sheetUid === r.rawAttempt.uid ? Loader2 : Download}
+                            disabled={sheetUid !== null}
+                            onClick={() => void downloadSheet(attemptByRank.get(r.rawAttempt.uid)!)}
+                          >
+                            Download
+                          </KaButton>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </KaPanel>
+
+          {(showAll || needsAttention) && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle>Attempts & Rankings</CardTitle>
+                  <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>
+                </div>
+                <Badge variant="outline" className="text-xs">
+                  {threeSectionRows.length} total
+                </Badge>
+              </CardHeader>
+              <CardContent>
           {threeSectionRows.length === 0 ? (
             <div className="text-sm text-slate-500">No attempts yet.</div>
           ) : (
@@ -915,8 +980,173 @@ export default function ExamResults() {
               </Table>
             </div>
           )}
-        </CardContent>
-      </Card>
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
+
+      {tab === "subject" && (
+        <KaPanel title="Subject Analysis" icon={BarChart3} tone="tint" bodyClassName="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-[#F6F4FD]">
+                <tr>
+                  {["Subject / Part", "Questions", "Max Marks", "Average Marks", "Highest", "Accuracy"].map((h) => (
+                    <th key={h} className={th}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sectionStats(sections, questions, correctById, attempts).map((s) => (
+                  <tr key={s.label}>
+                    <td className="px-3 py-2 font-bold text-ka-ink">{s.label}</td>
+                    <td className="px-3 py-2">{s.questions}</td>
+                    <td className="px-3 py-2">{s.maxMarks}</td>
+                    <td className="px-3 py-2 font-bold">{s.averageMarks}</td>
+                    <td className="px-3 py-2">{s.highestMarks}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <div className="h-2 w-32 overflow-hidden rounded-full bg-ka-lav">
+                          <div className="h-full bg-ka-purple" style={{ width: `${s.accuracy}%` }} />
+                        </div>
+                        <span className="font-bold">{s.accuracy}%</span>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </KaPanel>
+      )}
+
+      {tab === "question" && (
+        <KaPanel title="Question Analysis" icon={PieChart} tone="tint" bodyClassName="p-0">
+          {keys == null || submittedAttempts.length === 0 ? (
+            <KaEmpty icon={PieChart} title="Nothing to analyse yet" />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-[#F6F4FD]">
+                  <tr>
+                    {["Q.No.", "Question", "Correct", "Wrong", "Not Answered", "Accuracy", "Level"].map((h) => (
+                      <th key={h} className={th}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {questionStats(questions, correctById, attempts).map((q) => (
+                    <tr key={q.id}>
+                      <td className="px-3 py-2 font-extrabold">{q.questionNo}</td>
+                      <td className="max-w-xs truncate px-3 py-2" title={plainText(q.text)}>
+                        {plainText(q.text) || "(picture question)"}
+                      </td>
+                      <td className="px-3 py-2 font-bold text-[#15803D]">{q.correct}</td>
+                      <td className="px-3 py-2 font-bold text-[#DC2626]">{q.wrong}</td>
+                      <td className="px-3 py-2">{q.unanswered}</td>
+                      <td className="px-3 py-2 font-bold">{q.accuracy}%</td>
+                      <td className="px-3 py-2">
+                        <KaBadge tone={q.difficulty === "Easy" ? "green" : q.difficulty === "Moderate" ? "orange" : "red"}>{q.difficulty}</KaBadge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </KaPanel>
+      )}
+
+      {tab === "performance" && (
+        <KaPanel title="Performance Report" icon={FileText} tone="tint">
+          {submittedAttempts.length === 0 ? (
+            <KaEmpty icon={FileText} title="No submitted attempts yet" />
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div>
+                <p className="mb-2 text-sm font-bold text-ka-ink">Students by score range</p>
+                {(() => {
+                  const bands = scoreBands(threeSectionRows.filter((r) => r.status === "submitted").map((r) => r.percentage));
+                  const most = Math.max(1, ...bands.map((b) => b.count));
+                  return bands.map((b) => (
+                    <div key={b.label} className="mb-2 grid grid-cols-[90px_1fr_32px] items-center gap-2 text-xs font-semibold">
+                      <span>{b.label}</span>
+                      <div className="h-4 overflow-hidden rounded bg-ka-lav">
+                        <div className="h-full rounded bg-ka-purple" style={{ width: `${(b.count / most) * 100}%` }} />
+                      </div>
+                      <span className="text-right">{b.count}</span>
+                    </div>
+                  ));
+                })()}
+              </div>
+              <div>
+                <p className="mb-2 text-sm font-bold text-ka-ink">Need attention (below 40%)</p>
+                {(() => {
+                  const low = threeSectionRows.filter((r) => r.status === "submitted" && (r.percentage ?? 0) < 40);
+                  return low.length === 0 ? (
+                    <p className="text-xs text-slate-500">Everyone scored 40% or more.</p>
+                  ) : (
+                    <ul className="max-h-56 divide-y divide-slate-100 overflow-auto rounded-lg border border-[#E6E2F6]">
+                      {low.map((r) => (
+                        <li key={r.rawAttempt.uid} className="flex justify-between px-3 py-1.5 text-xs">
+                          <span className="font-semibold">{r.studentName}</span>
+                          <span className="font-bold text-[#DC2626]">
+                            {r.grandTotalMarks} / {maxScore} ({r.percentage ?? 0}%)
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+        </KaPanel>
+      )}
+
+      <KaPanel title="Download & Actions" icon={Download} tone="tint">
+        <div className="grid gap-3 md:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => void exportResultPdf()}
+            disabled={threeSectionRows.length === 0}
+            className="flex items-center justify-center gap-4 rounded-xl border-2 border-[#2563EB]/70 bg-[#EEF4FF] px-4 py-5 text-ka-ink transition hover:bg-[#E2ECFF] disabled:opacity-50"
+          >
+            <FileText className="h-10 w-10 text-[#DC2626]" />
+            <span className="border-l border-[#2563EB]/40 pl-4 text-left text-base font-extrabold leading-tight">
+              DOWNLOAD
+              <br />
+              RESULT (PDF)
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void exportExcel()}
+            disabled={exporting || threeSectionRows.length === 0}
+            className="flex items-center justify-center gap-4 rounded-xl border-2 border-[#16A34A]/70 bg-[#EAF9EF] px-4 py-5 text-ka-ink transition hover:bg-[#DCF5E4] disabled:opacity-50"
+          >
+            {exporting ? <Loader2 className="h-10 w-10 animate-spin text-[#15803D]" /> : <FileSpreadsheet className="h-10 w-10 text-[#15803D]" />}
+            <span className="border-l border-[#16A34A]/40 pl-4 text-left text-base font-extrabold leading-tight">
+              DOWNLOAD
+              <br />
+              RESULT (EXCEL)
+            </span>
+          </button>
+        </div>
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <KaButton size="sm" variant="outline" icon={Download} onClick={() => navigate(`/admin/tests/${testId}/response-sheets`)}>
+            All Response Sheets
+          </KaButton>
+          <KaButton size="sm" variant="soft" className="text-red-700" icon={clearingResponses ? Loader2 : Trash2} disabled={clearingResponses || attempts.length === 0} onClick={() => void clearResponses()}>
+            {clearingResponses ? "Removing..." : "Remove Responses"}
+          </KaButton>
+        </div>
+      </KaPanel>
     </div>
   );
 }

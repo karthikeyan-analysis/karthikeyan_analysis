@@ -79,6 +79,14 @@
 }
 
 @theme inline {
+  /* Karthikeyan Analysis brand colours (client mock-ups). */
+  --color-ka-navy: #0c1b4d;
+  --color-ka-navy-deep: #08133a;
+  --color-ka-ink: #111a45;
+  --color-ka-purple: #4c1db5;
+  --color-ka-violet: #6d28d9;
+  --color-ka-lav: #efebff;
+  --color-ka-gold: #ffc81e;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

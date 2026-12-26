@@ -131,6 +131,8 @@ export async function saveEvaluation(params: {
     evaluatedBy: evaluator.id,
     evaluatedByName: evaluator.name,
     evaluatedAt: new Date().toISOString(),
+    // The rules require a server time from mentors (who evaluated, and when).
+    evaluatedAtServer: serverTimestamp(),
   });
   return { totalMarks, maxMarks };
 }

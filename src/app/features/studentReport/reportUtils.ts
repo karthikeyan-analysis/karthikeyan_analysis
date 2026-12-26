@@ -158,3 +158,64 @@ export function withinRange<T extends { date: string }>(rows: T[], from: string,
     return Number.isFinite(t) && t >= lo && t <= hi;
   });
 }
+
+/** Indian academic session (June to May): December 2026 → "2026–2027". */
+export function academicSession(now: Date): string {
+  const start = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${start}–${start + 1}`;
+}
+
+/** "14.12.2026" (or "14.12.26" with shortYear), "—" when there is no date. */
+export function dmy(value: string | undefined, shortYear = false): string {
+  if (!value) return "—";
+  // A bare yyyy-mm-dd is a calendar date: keep it, whatever the time zone.
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+  if (!Number.isFinite(d.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const year = shortYear ? pad(d.getFullYear() % 100) : String(d.getFullYear());
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${year}`;
+}
+
+/** "10:35" → "10:35 AM". */
+export function time12(value: string | undefined): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(value || "");
+  if (!m) return "—";
+  const h = Number(m[1]);
+  return `${String(h % 12 || 12).padStart(2, "0")}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** Score of each attended test as a percentage of its maximum, for the chart. */
+export function testScorePercents(rows: TestRow[]): { title: string; date: string; percent: number }[] {
+  return rows
+    .filter((r) => r.marks != null && !!r.maxMarks)
+    .map((r) => ({
+      title: r.title,
+      date: r.date,
+      percent: Math.max(0, Math.min(100, Math.round((r.marks! / r.maxMarks!) * 100))),
+    }));
+}
+
+/** The "01. Student Information" table, shared by the page and the PDF. */
+export function studentInfoRows(
+  student: {
+    name: string;
+    studentId: string;
+    course?: string;
+    enrolledDate?: string;
+    admissionTime?: string;
+    validUntil?: string;
+    status: "active" | "inactive";
+  },
+  batchLabel: string,
+): [string, string][] {
+  return [
+    ["Student Name", student.name],
+    ["Student ID", student.studentId],
+    ["Course", student.course || "—"],
+    ["Batch", batchLabel || "—"],
+    ["Admission Date", dmy(student.enrolledDate)],
+    ["Admission Time", time12(student.admissionTime)],
+    ["Course Validity", dmy(student.validUntil)],
+    ["Account Status", student.status === "active" ? "Active" : "Inactive"],
+  ];
+}

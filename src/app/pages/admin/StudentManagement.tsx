@@ -529,6 +529,10 @@ export default function StudentManagement() {
     status: "active" as "active" | "inactive",
     batchId: "",
     batchIds: [] as string[],
+    course: "",
+    enrolledDate: "",
+    admissionTime: "",
+    validUntil: "",
   });
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -1028,6 +1032,10 @@ export default function StudentManagement() {
           status: formData.status,
           batchIds: selectedBatchIds,
           batchId: selectedBatchIds[0] || "",
+          course: formData.course.trim(),
+          enrolledDate: formData.enrolledDate || editingStudent.enrolledDate || "",
+          admissionTime: formData.admissionTime,
+          validUntil: formData.validUntil,
         });
         await applyPhotoToStudent(editingStudent.id);
         setEditingStudent(null);
@@ -1067,6 +1075,10 @@ export default function StudentManagement() {
         status: "active",
         batchId: "",
         batchIds: [],
+        course: "",
+        enrolledDate: "",
+        admissionTime: "",
+        validUntil: "",
       });
     } catch (err: any) {
       setError(err?.message || "Failed to save student");
@@ -1087,6 +1099,10 @@ export default function StudentManagement() {
       status: student.status,
       batchId: student.batchId || ids[0] || "",
       batchIds: ids,
+      course: student.course || "",
+      enrolledDate: /^\d{4}-\d{2}-\d{2}/.test(student.enrolledDate || "") ? student.enrolledDate.slice(0, 10) : "",
+      admissionTime: student.admissionTime || "",
+      validUntil: student.validUntil || "",
     });
   };
 
@@ -1114,6 +1130,10 @@ export default function StudentManagement() {
       status: "active",
       batchId: "",
       batchIds: [],
+      course: "",
+      enrolledDate: "",
+      admissionTime: "",
+      validUntil: "",
     });
     setEditingStudent(null);
     setError("");
@@ -2044,7 +2064,7 @@ function StudentRow({
                 <Pencil className="w-4 h-4" />
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Edit Student</DialogTitle>
                 <DialogDescription>
@@ -2123,6 +2143,44 @@ function StudentRow({
                       Select every batch this student should access. They will
                       pick an active batch after Google login.
                     </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="col-span-2 space-y-2">
+                      <Label htmlFor="edit-course">Course</Label>
+                      <Input
+                        id="edit-course"
+                        value={formData.course}
+                        placeholder="e.g. TNPSC ASI & BHS"
+                        onChange={(e) => setFormData({ ...formData, course: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-admission-date">Admission Date</Label>
+                      <Input
+                        id="edit-admission-date"
+                        type="date"
+                        value={formData.enrolledDate}
+                        onChange={(e) => setFormData({ ...formData, enrolledDate: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-admission-time">Admission Time</Label>
+                      <Input
+                        id="edit-admission-time"
+                        type="time"
+                        value={formData.admissionTime}
+                        onChange={(e) => setFormData({ ...formData, admissionTime: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-span-2 space-y-2">
+                      <Label htmlFor="edit-valid-until">Course Validity (valid until)</Label>
+                      <Input
+                        id="edit-valid-until"
+                        type="date"
+                        value={formData.validUntil}
+                        onChange={(e) => setFormData({ ...formData, validUntil: e.target.value })}
+                      />
+                    </div>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="edit-status">Status</Label>

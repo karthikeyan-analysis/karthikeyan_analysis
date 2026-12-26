@@ -43,6 +43,49 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    // ── Mentors ───────────────────────────────────────────────────────────────
+    // A mentor is NOT an admin. They work only inside the subjects and batches an
+    // admin assigned, can't see other mentors' material, and can't delete.
+    function mentorPath() {
+      return /databases/$(database)/documents/mentors/$(request.auth.uid);
+    }
+
+    // Has a mentor profile (active or not) — used to narrow what they may read.
+    function isMentor() {
+      return isSignedIn() && exists(mentorPath());
+    }
+
+    function isActiveMentor() {
+      return isMentor() && get(mentorPath()).data.active == true;
+    }
+
+    function mentorName() {
+      return get(mentorPath()).data.name;
+    }
+
+    function mentorHasSubject(subject) {
+      return subject in get(mentorPath()).data.subjects;
+    }
+
+    // Every batch of the item must be one of the mentor's batches.
+    function mentorOwnsBatches(batchIds) {
+      return batchIds.size() > 0 && get(mentorPath()).data.batchIds.hasAll(batchIds);
+    }
+
+    // For tests / classes shared by several batches: at least one is the mentor's.
+    function mentorSharesBatch(data) {
+      return get(mentorPath()).data.batchIds.hasAny(data.get("batchIds", [data.get("batchId", "")]));
+    }
+
+    function mentorCoversClass(data) {
+      return isActiveMentor() && mentorHasSubject(data.get("subject", "")) && mentorSharesBatch(data);
+    }
+
+    function mentorCoversTest(testId) {
+      return isActiveMentor()
+        && mentorCoversClass(get(/databases/$(database)/documents/examTests/$(testId)).data);
+    }
+
     // ── Exam attempts ─────────────────────────────────────────────────────────
     function examTestData(testId) {
       return get(/databases/$(database)/documents/examTests/$(testId)).data;
@@ -108,6 +151,49 @@ service cloud.firestore {
           && request.resource.data.role == "student"
         );
       allow delete: if isAdmin();
+    }
+
+    match /mentors/{uid} {
+      allow read: if isAdmin() || isOwner(uid);
+      allow write: if isAdmin();
+    }
+
+    // Who uploaded or evaluated what, and when (server time). Mentors can only add
+    // entries; admins keep their full access through the catch-all at the bottom.
+    match /auditLogs/{id} {
+      allow read: if isAdmin() || (isMentor() && resource.data.actorUid == request.auth.uid);
+      allow create: if isAdmin()
+        || (isActiveMentor()
+          && request.resource.data.actorUid == request.auth.uid
+          && request.resource.data.actorName == mentorName()
+          && request.resource.data.atServer == request.time);
+      allow update, delete: if false;
+    }
+
+    // A mentor asks, an admin decides (and performs the delete).
+    match /deleteRequests/{id} {
+      allow read: if isAdmin() || (isMentor() && resource.data.mentorUid == request.auth.uid);
+      allow create: if isActiveMentor()
+        && request.resource.data.mentorUid == request.auth.uid
+        && request.resource.data.mentorName == mentorName()
+        && request.resource.data.status == "pending";
+      allow update, delete: if isAdmin();
+    }
+
+    // "Flag / Report" from the mentor's live view of a student.
+    match /monitorFlags/{id} {
+      allow read: if isAdmin() || (isMentor() && resource.data.byUid == request.auth.uid);
+      allow create: if isAdmin()
+        || (mentorCoversTest(request.resource.data.testId)
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.byName == mentorName()
+          && request.resource.data.atServer == request.time);
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
     }
 
     match /admins/{uid} {
@@ -241,14 +327,40 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // A mentor's upload: their own name and time, inside their subject + batch.
+    function mentorUpload(data) {
+      return data.uploadedBy == request.auth.uid
+        && data.uploadedByName == mentorName()
+        && data.uploadedAtServer == request.time
+        && data.visibilityType == "BATCH"
+        && mentorHasSubject(data.subject)
+        && mentorOwnsBatches([data.batchId]);
+    }
+
+    // Mentors may only correct the labels of what they published, never swap the
+    // file or move it somewhere else (that would be a delete by another name).
+    function mentorEditsLabels() {
+      return resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "title", "description", "topic", "classNo", "classDate", "updatedAt", "updatedAtServer"
+        ])
+        && request.resource.data.updatedAtServer == request.time;
+    }
+
     match /content/{id} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow read: if isAdmin()
+        || (isSignedIn() && (!isMentor() || resource.data.uploadedBy == request.auth.uid));
+      allow create: if isAdmin() || (isActiveMentor() && mentorUpload(request.resource.data));
+      allow update: if isAdmin() || (isActiveMentor() && mentorEditsLabels());
+      allow delete: if isAdmin();
     }
 
     match /videos/{id} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow read: if isAdmin()
+        || (isSignedIn() && (!isMentor() || resource.data.uploadedBy == request.auth.uid));
+      allow create: if isAdmin() || (isActiveMentor() && mentorUpload(request.resource.data));
+      allow update: if isAdmin() || (isActiveMentor() && mentorEditsLabels());
+      allow delete: if isAdmin();
     }
 
     match /tests/{id} {
@@ -279,7 +391,7 @@ service cloud.firestore {
 
       match /attempts/{uid} {
         // Scores and "submitted" are written only by admins or Cloud Functions.
-        allow read: if isAdmin() || isOwner(uid);
+        allow read: if isAdmin() || isOwner(uid) || mentorCoversTest(testId);
         allow create: if isAdmin() || (isOwner(uid) && isFreshAttempt(testId, uid));
         allow update: if isAdmin()
           || (isOwner(uid) && (isAttemptProgress(testId) || isLiveRestart(testId, uid)));
@@ -315,15 +427,50 @@ service cloud.firestore {
 
     // ── Worksheets (written exercises, answers uploaded as photos) ───────────
     match /worksheets/{wid} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.status == "published");
-      allow write: if isAdmin();
+      function mentorWrites(data) {
+        return data.createdBy == request.auth.uid
+          && data.createdByName == mentorName()
+          && mentorHasSubject(data.subject)
+          && mentorOwnsBatches(data.batchIds);
+      }
+
+      allow read: if isAdmin()
+        || (isSignedIn() && !isMentor() && resource.data.status == "published")
+        || (isMentor() && resource.data.createdBy == request.auth.uid);
+      allow create: if isAdmin() || (isActiveMentor() && mentorWrites(request.resource.data));
+      // Once published it is fixed for mentors: no edit, unpublish or delete.
+      allow update: if isAdmin()
+        || (isActiveMentor()
+          && resource.data.createdBy == request.auth.uid
+          && resource.data.status == "draft"
+          && mentorWrites(request.resource.data));
+      allow delete: if isAdmin()
+        || (isActiveMentor()
+          && resource.data.createdBy == request.auth.uid
+          && resource.data.status == "draft");
 
       match /submissions/{uid} {
         function ws() {
           return get(/databases/$(database)/documents/worksheets/$(wid)).data;
         }
 
-        allow read: if isAdmin() || isOwner(uid);
+        function mentorOwnsWorksheet() {
+          return isActiveMentor() && ws().createdBy == request.auth.uid;
+        }
+
+        allow read: if isAdmin() || isOwner(uid) || mentorOwnsWorksheet();
+
+        // A mentor marks answers on their own worksheet; name and time are recorded.
+        allow update: if mentorOwnsWorksheet()
+          && resource.data.status in ["submitted", "evaluated"]
+          && request.resource.data.status == "evaluated"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "marks", "totalMarks", "maxMarks", "remarks", "status",
+            "evaluatedBy", "evaluatedByName", "evaluatedAt", "evaluatedAtServer"
+          ])
+          && request.resource.data.evaluatedBy == request.auth.uid
+          && request.resource.data.evaluatedByName == mentorName()
+          && request.resource.data.evaluatedAtServer == request.time;
 
         // Start: only while the worksheet is published and inside its window.
         allow create: if isOwner(uid)
@@ -368,11 +515,26 @@ service cloud.firestore {
     match /liveClasses/{id} {
       // Signed-in read so students can see schedules/status before joining.
       allow read: if isSignedIn();
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      // A mentor runs their own classes (start / end / record) but can't reschedule or reassign.
+      allow update: if isAdmin()
+        || (mentorCoversClass(resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "status", "activeSince", "endedAt", "updatedAt", "spotlightUid",
+            "recordingStatus", "recordingKey", "recordingDownloadUrl",
+            "recordingDurationSec", "recordingSizeBytes", "recordings",
+            // Ending a class clears these.
+            "liveTestId", "liveTestStartedAt", "liveTestActive"
+          ]));
+
+      function parentClass() {
+        return get(/databases/$(database)/documents/liveClasses/$(id)).data;
+      }
 
       match /attendance/{studentRecordId} {
         // Keyed by studentRecordId, not uid — ownership is checked via the studentUid field.
-        allow read: if isAdmin() || resource.data.studentUid == request.auth.uid;
+        allow read: if isAdmin() || resource.data.studentUid == request.auth.uid
+          || mentorCoversClass(parentClass());
         allow create: if isSignedIn() && request.resource.data.studentUid == request.auth.uid;
         allow update: if isAdmin() || resource.data.studentUid == request.auth.uid;
         allow delete: if isAdmin();
@@ -380,9 +542,11 @@ service cloud.firestore {
 
       match /doubts/{doubtId} {
         // Visible only to admins (host/co-host) and the student who raised it.
-        allow read: if isAdmin() || resource.data.studentUid == request.auth.uid;
+        allow read: if isAdmin() || resource.data.studentUid == request.auth.uid
+          || mentorCoversClass(parentClass());
         allow create: if isSignedIn() && request.resource.data.studentUid == request.auth.uid;
-        allow update, delete: if isAdmin();
+        allow update: if isAdmin() || mentorCoversClass(parentClass());
+        allow delete: if isAdmin();
       }
 
       match /presence/{uid} {
@@ -393,7 +557,7 @@ service cloud.firestore {
         allow create, delete: if isOwner(uid);
         allow update: if isOwner(uid)
           || (
-            isAdmin()
+            (isAdmin() || mentorCoversClass(parentClass()))
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(["mutedByHost", "videoDisabledByHost", "kicked", "updatedAt"])
           );
@@ -430,7 +594,8 @@ service cloud.firestore {
 
     match /monitorSessions/{sessionId} {
       allow read: if isAdmin()
-        || (isSignedIn() && (resource == null || resource.data.uid == request.auth.uid));
+        || (isSignedIn() && (resource == null || resource.data.uid == request.auth.uid))
+        || (resource != null && mentorCoversTest(resource.data.testId));
 
       allow create: if isSignedIn()
         && request.resource.data.uid == request.auth.uid
@@ -462,7 +627,8 @@ service cloud.firestore {
 
       // Newest low-resolution still from the phone camera (overwritten each time).
       match /frames/{frameId} {
-        allow read: if isAdmin() || monitorOwner(sessionId);
+        allow read: if isAdmin() || monitorOwner(sessionId)
+          || mentorCoversTest(get(/databases/$(database)/documents/monitorSessions/$(sessionId)).data.testId);
         allow create, update: if frameId == "latest"
           && monitorOwner(sessionId)
           && request.resource.data.capturedAtServer == request.time

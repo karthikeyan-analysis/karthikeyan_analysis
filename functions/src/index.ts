@@ -7,6 +7,7 @@ export { realtimeProxy } from "./liveClasses/realtimeProxy";
 export { getRecordingUploadUrl } from "./liveClasses/getRecordingUploadUrl";
 export { getRecordingPlaybackUrl } from "./liveClasses/getRecordingPlaybackUrl";
 export { createCoHost, deleteCoHost, resetCoHostPassword } from "./liveClasses/coHostAccounts";
+export { createMentor, setMentorActive, resetMentorPassword } from "./mentors/mentorAccounts";
 export {
   submitExamAttempt,
   getExamAnswerKeys,

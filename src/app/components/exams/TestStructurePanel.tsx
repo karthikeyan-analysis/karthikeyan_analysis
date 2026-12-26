@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Layers, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, HelpCircle, Info, Layers, LayoutGrid, Plus, Save, Trash2, Trophy } from "lucide-react";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Input } from "../ui/input";
@@ -7,7 +7,7 @@ import { cn } from "../ui/utils";
 import { QUESTION_MARK_OPTIONS, formatMarksLabel } from "../../features/exams/examMarks";
 import { updateExamTest } from "../../features/exams/examApi";
 import type { ExamPart, ExamTest } from "../../features/exams/types";
-import { partProgress, structureTotals } from "../../features/exams/structureUtils";
+import { structureTotals } from "../../features/exams/structureUtils";
 
 type Mode = "single" | "multi";
 
@@ -152,34 +152,37 @@ export default function TestStructurePanel({
   };
 
   return (
-    <Card className="border-indigo-100">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Layers className="h-4 w-4 text-indigo-600" /> Test Structure
-        </CardTitle>
+    <Card className="overflow-hidden rounded-2xl border-[#E6E2F6] shadow-sm">
+      <CardHeader className="bg-ka-lav py-3">
+        <CardTitle className="flex items-center gap-2 text-[15px] font-bold text-ka-ink">Test Structure</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-2 md:grid-cols-2">
+      <CardContent className="space-y-4 pt-4">
+        <div className="grid gap-2 sm:grid-cols-2">
           {(
             [
-              ["single", "Single Block", "All questions in one section (e.g., 100 questions)"],
-              ["multi", "Multi Block (Parts)", "Split into multiple parts / sections (e.g., Part A, B, C)"],
+              ["single", "Single Block", "All questions in one section (e.g., 100 questions)", Layers],
+              ["multi", "Multi Block (Parts)", "Split into multiple parts / sections (e.g., Part A, B, C)", LayoutGrid],
             ] as const
-          ).map(([value, title, desc]) => (
+          ).map(([value, title, desc, Icon]) => (
             <button
               key={value}
               type="button"
               disabled={disabled}
+              aria-pressed={mode === value}
               onClick={() => chooseMode(value)}
               className={cn(
-                "rounded-xl border p-3 text-left text-sm transition",
-                mode === value
-                  ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-300"
-                  : "border-slate-200 bg-white hover:bg-slate-50",
+                "flex items-center gap-3 rounded-xl border p-3 text-left transition",
+                mode === value ? "border-ka-purple bg-ka-lav ring-1 ring-ka-purple/40" : "border-[#E6E2F6] bg-white hover:bg-[#F8F7FD]",
               )}
             >
-              <span className="block font-semibold text-slate-900">{title}</span>
-              <span className="text-xs text-slate-500">{desc}</span>
+              <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2", mode === value ? "border-ka-purple" : "border-slate-300")}>
+                {mode === value && <span className="h-2 w-2 rounded-full bg-ka-purple" />}
+              </span>
+              <Icon className="h-8 w-8 shrink-0 text-ka-purple" />
+              <span>
+                <span className="block text-[13px] font-extrabold text-ka-ink">{title}</span>
+                <span className="text-[11px] text-slate-600">{desc}</span>
+              </span>
             </button>
           ))}
         </div>
@@ -187,8 +190,8 @@ export default function TestStructurePanel({
         {mode === "multi" && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="text-sm font-semibold text-slate-800">Part / Block Configuration</div>
-              <Button type="button" size="sm" variant="outline" onClick={addPart} disabled={disabled}>
+              <div className="text-sm font-extrabold text-ka-ink">Part / Block Configuration</div>
+              <Button type="button" size="sm" className="bg-ka-purple hover:bg-ka-violet" onClick={addPart} disabled={disabled}>
                 <Plus className="mr-1 h-4 w-4" /> Add Part
               </Button>
             </div>
@@ -211,12 +214,13 @@ export default function TestStructurePanel({
                     <tr key={p.id} className="border-t border-slate-100">
                       <td className="px-2 py-2 font-semibold text-indigo-700">{String.fromCharCode(65 + i)}</td>
                       <td className="px-2 py-2">
-                        <Input value={p.label} onChange={(e) => update(p.id, { label: e.target.value })} disabled={disabled} />
+                        <Input className="min-w-[120px]" value={p.label} onChange={(e) => update(p.id, { label: e.target.value })} disabled={disabled} />
                       </td>
                       <td className="px-2 py-2">
                         <Input
                           value={p.subject}
                           onChange={(e) => update(p.id, { subject: e.target.value })}
+                          className="min-w-[84px]"
                           placeholder="optional"
                           disabled={disabled}
                         />
@@ -225,7 +229,7 @@ export default function TestStructurePanel({
                         <Input
                           type="number"
                           min={1}
-                          className="w-20"
+                          className="w-16"
                           value={p.targetQuestions || ""}
                           onChange={(e) => update(p.id, { targetQuestions: Math.max(0, parseInt(e.target.value || "0", 10) || 0) })}
                           disabled={disabled}
@@ -265,49 +269,23 @@ export default function TestStructurePanel({
               </table>
             </div>
 
-            <div className="flex flex-wrap gap-2 text-sm">
-              <span className="rounded-lg bg-emerald-50 px-3 py-1.5 font-semibold text-emerald-800">Total Parts : {totals.parts}</span>
-              <span className="rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-800">Total Questions : {totals.questions}</span>
-              <span className="rounded-lg bg-amber-50 px-3 py-1.5 font-semibold text-amber-800">Total Marks : {formatMarksLabel(totals.marks)}</span>
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              {(
+                [
+                  [Layers, "Total Parts", totals.parts, "bg-[#EAF9EF] text-[#15803D]"],
+                  [HelpCircle, "Total Questions", totals.questions, "bg-ka-lav text-ka-purple"],
+                  [Trophy, "Total Marks", formatMarksLabel(totals.marks), "bg-[#FFF6E5] text-[#B45309]"],
+                ] as const
+              ).map(([Icon, label, value, cls]) => (
+                <span key={label} className={cn("flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 font-bold", cls)}>
+                  <Icon className="h-4 w-4 shrink-0" /> {label} : {value}
+                </span>
+              ))}
             </div>
-            <p className="text-xs text-slate-500">
-              You can add, remove or reorder parts. Totals are calculated automatically. New questions in a part start with that part's marks.
+            <p className="flex items-start gap-2 rounded-lg bg-[#EAF2FF] px-3 py-2 text-xs text-[#1D4ED8]">
+              <Info className="h-4 w-4 shrink-0" />
+              You can add, remove or reorder parts. Total questions and marks will be calculated automatically.
             </p>
-
-            <div className="space-y-2 rounded-lg border border-slate-200 p-3">
-              <div className="text-sm font-semibold text-slate-800">Questions Added – Part Wise</div>
-              {parts.map((p) => {
-                const added = addedByPart[p.id] || 0;
-                const status = partProgress(added, p.targetQuestions);
-                const pct = p.targetQuestions > 0 ? Math.min(100, Math.round((added / p.targetQuestions) * 100)) : 0;
-                return (
-                  <div key={p.id} className="grid grid-cols-[1fr_2fr_auto] items-center gap-3 text-sm">
-                    <span className="truncate text-slate-700">{p.label}</span>
-                    <div className="flex items-center gap-2">
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={cn("h-full rounded-full", status === "completed" ? "bg-emerald-500" : status === "over" ? "bg-amber-500" : "bg-indigo-500")}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <span className="w-14 text-right text-xs text-slate-600">
-                        {added} / {p.targetQuestions}
-                      </span>
-                    </div>
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5 text-xs font-semibold",
-                        status === "completed" && "bg-emerald-100 text-emerald-800",
-                        status === "over" && "bg-amber-100 text-amber-800",
-                        status === "pending" && "bg-slate-100 text-slate-600",
-                      )}
-                    >
-                      {status === "completed" ? "✓ Completed" : status === "over" ? `Over by ${added - p.targetQuestions}` : `${p.targetQuestions - added} to go`}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         )}
 

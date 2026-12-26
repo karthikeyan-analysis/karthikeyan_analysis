@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import QuestionText from "../../components/exams/QuestionText";
 import { useNavigate, useParams } from "react-router";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -870,7 +871,7 @@ export default function ExamEditor() {
                           {q.marks} mark{q.marks === 1 ? "" : "s"}
                         </Badge>
                       </div>
-                      <div className="mt-2 text-slate-900 whitespace-pre-wrap">{q.text}</div>
+                      <div className="mt-2 text-slate-900 whitespace-pre-wrap"><QuestionText text={q.text} /></div>
                       {q.imageUrl ? (
                         <div className="mt-3 rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
                           <img

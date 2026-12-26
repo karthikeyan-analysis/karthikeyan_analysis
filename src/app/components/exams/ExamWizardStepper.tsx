@@ -18,13 +18,59 @@ const STEPS: { n: WizardStep; label: string; path: (id: string) => string }[] = 
 export default function ExamWizardStepper({
   current,
   testId,
+  stacked = false,
 }: {
   current: WizardStep;
   testId?: string;
+  /** Label under each circle, no card (steps 1, 3 and 4 of the mock-ups). */
+  stacked?: boolean;
 }) {
   const navigate = useNavigate();
+  if (stacked) {
+    return (
+      <ol className="flex items-start">
+        {STEPS.map((step, i) => {
+          const done = step.n < current;
+          const active = step.n === current;
+          return (
+            <li key={step.n} className="relative flex flex-1 flex-col items-center">
+              {i > 0 && (
+                <span
+                  className={cn(
+                    "absolute right-1/2 top-4 h-0.5 w-full -translate-y-1/2",
+                    step.n <= current ? (active ? "bg-ka-purple" : "bg-green-600") : "bg-slate-300",
+                  )}
+                />
+              )}
+              <button
+                type="button"
+                disabled={!testId || active}
+                onClick={() => testId && navigate(step.path(testId))}
+                aria-current={active ? "step" : undefined}
+                className="relative z-10 flex flex-col items-center gap-1 enabled:cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    "flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-bold",
+                    done && "border-green-600 bg-green-600 text-white",
+                    active && "border-ka-purple bg-ka-purple text-white",
+                    !done && !active && "border-slate-300 bg-white text-slate-600",
+                  )}
+                >
+                  {done ? <Check className="h-5 w-5" strokeWidth={3} /> : step.n}
+                </span>
+                <span className={cn("text-[13px] font-semibold", active ? "text-ka-purple" : "text-ka-ink")}>
+                  {step.n === 4 ? "Review" : step.label}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
   return (
-    <ol className="flex items-center gap-0 rounded-xl border border-indigo-100 bg-white px-4 py-3 shadow-sm">
+    <ol className="flex items-center gap-0 rounded-xl border border-[#E6E2F6] bg-white px-4 py-3 shadow-sm">
       {STEPS.map((step, i) => {
         const done = step.n < current;
         const active = step.n === current;
@@ -45,7 +91,7 @@ export default function ExamWizardStepper({
                 className={cn(
                   "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold",
                   done && "border-emerald-500 bg-emerald-500 text-white",
-                  active && "border-indigo-600 bg-indigo-600 text-white",
+                  active && "border-ka-purple bg-ka-purple text-white",
                   !done && !active && "border-slate-300 bg-white text-slate-500",
                 )}
               >
@@ -54,10 +100,10 @@ export default function ExamWizardStepper({
               <span
                 className={cn(
                   "hidden text-sm font-semibold sm:inline",
-                  active ? "text-indigo-900" : done ? "text-emerald-700" : "text-slate-500",
+                  active ? "text-ka-purple" : done ? "text-emerald-700" : "text-slate-500",
                 )}
               >
-                {step.label}
+                {step.n}. {step.label}
               </span>
             </button>
             {i < STEPS.length - 1 && (

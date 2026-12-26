@@ -13,7 +13,7 @@ export interface ReviewReadiness {
 export function reviewReadiness(params: {
   test: Pick<
     ExamTest,
-    "startAt" | "endAt" | "durationMinutes" | "accessPasswordHash" | "partsMode" | "parts" | "title" | "batchId" | "batchIds"
+    "startAt" | "endAt" | "scheduleSet" | "durationMinutes" | "accessPasswordHash" | "partsMode" | "parts" | "title" | "batchId" | "batchIds"
   >;
   questions: Pick<ExamQuestionPublic, "partId">[];
   /** How many questions have an answer key saved. */
@@ -30,7 +30,9 @@ export function reviewReadiness(params: {
 
   const start = new Date(test.startAt).getTime();
   const end = new Date(test.endAt).getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+  if (test.scheduleSet === false) {
+    blockers.push("The test date and time are not chosen yet (Step 3 – Settings).");
+  } else if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     blockers.push("The schedule is invalid: the end time must be after the start time.");
   }
   if ((test.durationMinutes || 0) < 1) blockers.push("The time limit must be at least 1 minute.");
@@ -61,7 +63,7 @@ export function reviewReadiness(params: {
 }
 
 export function monitoringLabel(mode: MobileMonitoringMode | undefined): string {
-  if (mode === "required") return "Live Video Monitoring – ON (Mandatory)";
+  if (mode === "required") return "Live Video Monitoring – ON";
   if (mode === "optional") return "Live Video Monitoring – Optional";
   return "Off";
 }
@@ -72,7 +74,7 @@ export function scheduleLabel(startIso: string, endIso: string): string {
   const e = new Date(endIso);
   if (isNaN(s.getTime()) || isNaN(e.getTime())) return "—";
   const date = (d: Date) => d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-  const time = (d: Date) => d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  const time = (d: Date) => d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
   return s.toDateString() === e.toDateString()
     ? `${date(s)} | ${time(s)} – ${time(e)}`
     : `${date(s)} ${time(s)} – ${date(e)} ${time(e)}`;

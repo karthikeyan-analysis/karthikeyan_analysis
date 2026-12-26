@@ -58,18 +58,18 @@ function studentNeedsBatchPicker(
   return !user.batchId || !ids.includes(user.batchId);
 }
 
+function staffHome(user: { role: string; adminKind?: string }) {
+  if (user.role === "mentor") return "/mentor";
+  return user.adminKind === "cohost" ? "/admin/live-classes" : "/admin";
+}
+
 function StudentOnlyRoute({ children }: { children: ReactElement }) {
   const { user, loading } = useAuth();
 
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== "student") {
-    return (
-      <Navigate
-        to={user.adminKind === "cohost" ? "/admin/live-classes" : "/admin"}
-        replace
-      />
-    );
+    return <Navigate to={staffHome(user)} replace />;
   }
   if (studentNeedsBatchPicker(user)) {
     return <Navigate to="/student/select-batch" replace />;
@@ -84,12 +84,7 @@ function StudentBatchSelectRoute({ children }: { children: ReactElement }) {
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== "student") {
-    return (
-      <Navigate
-        to={user.adminKind === "cohost" ? "/admin/live-classes" : "/admin"}
-        replace
-      />
-    );
+    return <Navigate to={staffHome(user)} replace />;
   }
   const ids = user.batchIds?.length
     ? user.batchIds
@@ -108,13 +103,8 @@ function StudentBatchSelectRoute({ children }: { children: ReactElement }) {
 function GuestJoinRoute({ children }: { children: ReactElement }) {
   const { user, loading } = useAuth();
   if (loading) return null;
-  if (user?.role === "admin") {
-    return (
-      <Navigate
-        to={user.adminKind === "cohost" ? "/admin/live-classes" : "/admin"}
-        replace
-      />
-    );
+  if (user && user.role !== "student") {
+    return <Navigate to={staffHome(user)} replace />;
   }
   return children;
 }
@@ -126,12 +116,21 @@ function PublicProtectedRoute({ children }: { children: ReactElement }) {
   return children;
 }
 
+function MentorOnlyRoute({ children }: { children: ReactElement }) {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/mentor/login" replace />;
+  if (user.role !== "mentor") return <Navigate to="/login" replace />;
+  return children;
+}
+
 function AdminOnlyRoute({ children }: { children: ReactElement }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
   if (loading) return null;
   if (!user) return <Navigate to="/admin/login" replace />;
+  if (user.role === "mentor") return <Navigate to="/mentor" replace />;
   if (user.role !== "admin") return <Navigate to="/student" replace />;
 
   // Co-hosts may use Live Classes and Live Tests modules.
@@ -214,6 +213,34 @@ export const router = createBrowserRouter([
     element: <AdminSignup />,
   },
   {
+    path: "/mentor/login",
+    element: <Login role="mentor" />,
+  },
+  {
+    path: "/mentor",
+    HydrateFallback: () => null,
+    lazy: async () => {
+      const MentorHome = (await import("./pages/mentor/MentorHome")).default;
+      return {
+        Component: () => (
+          <MentorOnlyRoute>
+            <MentorHome />
+          </MentorOnlyRoute>
+        ),
+      };
+    },
+  },
+  {
+    path: "/mentor/live-classes/:id/room",
+    element: (
+      <MentorOnlyRoute>
+        <Suspense fallback={null}>
+          <LiveClassRoom />
+        </Suspense>
+      </MentorOnlyRoute>
+    ),
+  },
+  {
     path: "/admin",
     HydrateFallback: () => null,
     element: (
@@ -237,13 +264,21 @@ export const router = createBrowserRouter([
       { path: "test-feedback", ...page(() => import("./pages/admin/TestFeedbackPage")) },
       { path: "portal-settings", ...page(() => import("./pages/admin/PortalSettingsPage")) },
       { path: "co-hosts", ...page(() => import("./pages/admin/CoHostManagement")) },
+      { path: "mentors", ...page(() => import("./pages/admin/MentorsPage")) },
+      { path: "class-schedule", ...page(() => import("./pages/admin/ClassSchedulePage")) },
+      { path: "test-schedule", ...page(() => import("./pages/admin/TestSchedulePage")) },
+      { path: "class-notes", ...page(() => import("./pages/admin/ClassNotesPage")) },
+      { path: "recorded-sessions", ...page(() => import("./pages/admin/RecordedSessionsPage")) },
+      { path: "question-bank", ...page(() => import("./pages/admin/QuestionBankPage")) },
+      { path: "reports", ...page(() => import("./pages/admin/ReportsHubPage")) },
+      { path: "notifications", ...page(() => import("./pages/admin/NotificationsPage")) },
       { path: "live-classes", ...page(() => import("./pages/admin/LiveClassManagement")) },
       { path: "live-tests", ...page(() => import("./pages/admin/ConductLiveTest")) },
       { path: "live-classes/:id/attendance", ...page(() => import("./pages/admin/LiveClassAttendance")) },
       { path: "live-classes/:id/recording", element: <LiveClassRecording /> },
       { path: "worksheets", ...page(() => import("./pages/admin/WorksheetManagement")) },
-      { path: "worksheets/new", ...page(() => import("./pages/admin/WorksheetEditor")) },
-      { path: "worksheets/:id/edit", ...page(() => import("./pages/admin/WorksheetEditor")) },
+      { path: "worksheets/new", ...page(() => import("./pages/admin/WorksheetManagement")) },
+      { path: "worksheets/:id/edit", ...page(() => import("./pages/admin/WorksheetManagement")) },
       { path: "worksheets/:id/submissions", ...page(() => import("./pages/admin/WorksheetSubmissions")) },
       { path: "tests/new", ...page(() => import("./pages/admin/ExamCreatePage")) },
       {

@@ -93,6 +93,11 @@ export default function ExamStudioLayout() {
     );
   }
 
+  // The "Create New Test" steps draw their own heading and progress bar.
+  const isWizardStep =
+    /\/(questions|publish)$/.test(location.pathname) || new URLSearchParams(location.search).has("step");
+  if (isWizardStep) return <Outlet />;
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">

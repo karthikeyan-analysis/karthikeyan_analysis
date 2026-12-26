@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
-import ExamWizardStepper from "../../components/exams/ExamWizardStepper";
+import { WizardFooter, WizardPage, WizardSection } from "../../components/exams/WizardUi";
+import { KaButton } from "../../components/ka/ui";
 import { useData } from "../../context/DataContext";
 import {
   getExamTest,
@@ -132,121 +132,122 @@ export default function ExamPublishPage() {
     ["Total Questions", String(questions.length || test.totalQuestions || 0)],
     ["Total Marks", String(test.totalMarks ?? 0)],
     ["Duration", `${test.durationMinutes} Minutes`],
-    ["Schedule", scheduleLabel(test.startAt, test.endAt)],
+    ["Schedule", test.scheduleSet === false ? "Not chosen yet" : scheduleLabel(test.startAt, test.endAt)],
     ["Monitoring", monitoringLabel(settings.mobileMonitoring)],
-    ["Device", settings.laptopOnly ? "Laptop / desktop only" : "Any device"],
-    ["Passcode", test.accessPasswordHash ? "Set" : "Not set"],
+  ];
+
+  const downloads = [
+    {
+      label: "Download Discussion Copy",
+      hint: "Answer key with each question's explanation, for class discussion",
+      explanations: true,
+      className: "border-[#2563EB]/70 bg-[#EEF4FF] text-[#1D4ED8] hover:bg-[#E2ECFF]",
+    },
+    {
+      label: "Download Preview Copy",
+      hint: "The question paper as students will see it",
+      explanations: false,
+      className: "border-ka-purple/70 bg-[#F6F2FF] text-ka-purple hover:bg-ka-lav",
+    },
   ];
 
   return (
-    <div className="space-y-5">
-      <ExamWizardStepper current={4} testId={testId} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Step 4 – Review & Publish</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-[1fr_260px]">
-            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
-              {rows.map(([label, value]) => (
-                <div key={label} className="grid grid-cols-[150px_1fr] gap-3 px-4 py-2">
-                  <dt className="font-semibold text-slate-600">{label}</dt>
-                  <dd className="text-slate-900">: {value}</dd>
-                </div>
-              ))}
-            </dl>
-
-            <div
-              className={
-                readiness.ready
-                  ? "flex flex-col items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center"
-                  : "flex flex-col items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-center"
-              }
-            >
-              {readiness.ready ? (
-                <CheckCircle2 className="h-12 w-12 text-emerald-600" />
-              ) : (
-                <TriangleAlert className="h-12 w-12 text-amber-600" />
-              )}
-              <div className="text-lg font-bold text-slate-900">
-                {published ? "Published" : readiness.ready ? "Ready to Publish" : "Not ready yet"}
+    <WizardPage current={4} testId={testId} published={published}>
+      <WizardSection title="Review & Publish">
+        <div className="grid items-center gap-4 sm:grid-cols-[1fr_220px]">
+          <dl className="space-y-0.5 text-[13px]">
+            {rows.map(([label, value]) => (
+              <div key={label} className="grid grid-cols-[130px_12px_1fr] gap-1">
+                <dt className="font-bold text-ka-ink">{label}</dt>
+                <span aria-hidden className="font-bold text-ka-ink">:</span>
+                <dd className="font-medium text-slate-800">{value}</dd>
               </div>
-              <div className="text-xs text-slate-600">
-                {readiness.ready ? "All details are configured." : "Fix the items below to publish."}
-              </div>
+            ))}
+          </dl>
+
+          <div
+            className={`flex flex-col items-center gap-2 rounded-xl p-5 text-center ${readiness.ready ? "bg-green-50" : "bg-amber-50"}`}
+          >
+            {readiness.ready ? (
+              <CheckCircle2 className="h-16 w-16 fill-green-600 text-white" />
+            ) : (
+              <TriangleAlert className="h-14 w-14 text-amber-600" />
+            )}
+            <div className="text-lg font-extrabold text-ka-ink">
+              {published ? "Published" : readiness.ready ? "Ready to Publish" : "Not ready yet"}
+            </div>
+            <div className={`text-xs font-medium ${readiness.ready ? "text-green-700" : "text-amber-700"}`}>
+              {readiness.ready ? "All details are configured." : "Fix the items below to publish."}
             </div>
           </div>
+        </div>
 
-          {readiness.blockers.length > 0 && (
-            <Alert variant="destructive">
-              <AlertTitle>Must fix before publishing</AlertTitle>
-              <AlertDescription>
-                <ul className="list-disc space-y-1 pl-5">
-                  {readiness.blockers.map((b) => (
-                    <li key={b}>{b}</li>
-                  ))}
-                </ul>
-              </AlertDescription>
-            </Alert>
-          )}
-          {readiness.warnings.length > 0 && (
-            <Alert>
-              <AlertTitle>Please review</AlertTitle>
-              <AlertDescription>
-                <ul className="list-disc space-y-1 pl-5">
-                  {readiness.warnings.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              </AlertDescription>
-            </Alert>
-          )}
+        {readiness.blockers.length > 0 && (
+          <Alert variant="destructive">
+            <AlertTitle>Must fix before publishing</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc space-y-1 pl-5">
+                {readiness.blockers.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        {readiness.warnings.length > 0 && (
+          <Alert>
+            <AlertTitle>Please review</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc space-y-1 pl-5">
+                {readiness.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
 
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              className="border-indigo-200 text-indigo-700"
-              onClick={() => void downloadPreview(false)}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {downloads.map((d) => (
+            <button
+              key={d.label}
+              type="button"
+              title={d.hint}
+              onClick={() => void downloadPreview(d.explanations)}
               disabled={downloadingPreview || questions.length === 0}
+              className={`flex h-12 items-center justify-center gap-2 rounded-lg border text-sm font-bold disabled:opacity-50 ${d.className}`}
             >
-              <Download className="mr-2 h-4 w-4" />
-              {downloadingPreview ? "Preparing…" : "Download Preview Copy"}
-            </Button>
-            <Button
-              variant="outline"
-              className="border-sky-200 text-sky-700"
-              title="Answer key with each question's explanation, for class discussion"
-              onClick={() => void downloadPreview(true)}
-              disabled={downloadingPreview || questions.length === 0}
-            >
-              <Download className="mr-2 h-4 w-4" />
-              Download Discussion Copy
-            </Button>
-          </div>
+              <Download className="h-5 w-5" />
+              {downloadingPreview ? "Preparing…" : d.label}
+            </button>
+          ))}
+        </div>
+      </WizardSection>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
-            <Button variant="outline" onClick={() => navigate(`/admin/tests/${testId}/settings?step=settings`)}>
-              <ArrowLeft className="mr-2 h-4 w-4" /> Back
-            </Button>
-            <div className="flex gap-2">
-              {!published && (
-                <Button variant="outline" onClick={() => navigate("/admin/tests")}>
-                  Save as Draft
-                </Button>
-              )}
-              <Button
-                className="bg-indigo-600 hover:bg-indigo-700"
-                onClick={() => void publish()}
-                disabled={publishing || published || !readiness.ready}
-              >
-                <Send className="mr-2 h-4 w-4" />
-                {publishing ? "Publishing…" : published ? "Already published" : "Publish Test"}
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+      <WizardFooter
+        left={
+          <KaButton
+            variant="outline"
+            size="lg"
+            onClick={() => navigate(`/admin/tests/${testId}/settings?step=settings`)}
+          >
+            <ArrowLeft className="h-4 w-4" /> Back
+          </KaButton>
+        }
+        right={
+          <>
+            {!published && (
+              <KaButton variant="outline" size="lg" className="bg-[#F6F2FF]" onClick={() => navigate("/admin/tests")}>
+                Save as Draft
+              </KaButton>
+            )}
+            <KaButton size="lg" onClick={() => void publish()} disabled={publishing || published || !readiness.ready}>
+              <Send className="h-4 w-4" />
+              {publishing ? "Publishing…" : published ? "Already published" : "Publish Test"}
+            </KaButton>
+          </>
+        }
+      />
+    </WizardPage>
   );
 }

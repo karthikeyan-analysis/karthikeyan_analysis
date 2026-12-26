@@ -74,6 +74,9 @@ function LiveClassRoomInner({
   name: string;
 }) {
   const navigate = useNavigate();
+  const { user: signedIn } = useAuth();
+  const isMentor = signedIn?.role === "mentor";
+  const exitPath = isMentor ? "/mentor" : "/admin/live-classes";
   const {
     partyTracks,
     connectError,
@@ -380,7 +383,7 @@ function LiveClassRoomInner({
         console.error(e);
       }
     }
-    navigate("/admin/live-classes");
+    navigate(exitPath);
   };
 
   const endForEveryone = async () => {
@@ -397,7 +400,7 @@ function LiveClassRoomInner({
     if (!confirm("End this class for everyone? This will stop the meeting."))
       return;
     await endLiveClass(classId);
-    navigate("/admin/live-classes");
+    navigate(exitPath);
   };
 
   const executeConfirmedEndOrLeave = async (backgroundUpload = false) => {
@@ -416,7 +419,7 @@ function LiveClassRoomInner({
       } else {
         void performLeaveRoom();
       }
-      navigate("/admin/live-classes");
+      navigate(exitPath);
       return;
     }
 
@@ -439,7 +442,7 @@ function LiveClassRoomInner({
       await performLeaveRoom();
     }
     setIsUploadingAndEnding(false);
-    navigate("/admin/live-classes");
+    navigate(exitPath);
   };
 
   if (connectError && !wasEverConnected) {
@@ -468,7 +471,7 @@ function LiveClassRoomInner({
               variant="outline"
               size="sm"
               className="text-xs h-8"
-              onClick={() => navigate("/admin/live-classes")}
+              onClick={() => navigate(exitPath)}
             >
               Back to Live Classes
             </Button>
@@ -1071,7 +1074,7 @@ function LiveClassRoomInner({
                 className="border-slate-700 bg-slate-800 text-white hover:bg-slate-700 font-semibold text-xs"
                 onClick={() => {
                   setIsUploadingAndEnding(false);
-                  navigate("/admin/live-classes");
+                  navigate(exitPath);
                 }}
               >
                 Upload in Background & Exit
@@ -1088,6 +1091,7 @@ export default function LiveClassRoom() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const exitPath = user?.role === "mentor" ? "/mentor" : "/admin/live-classes";
   const [cls, setCls] = useState<LiveClass | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -1114,7 +1118,7 @@ export default function LiveClassRoom() {
         <p className="text-slate-600">Class not found.</p>
         <Button
           variant="outline"
-          onClick={() => navigate("/admin/live-classes")}
+          onClick={() => navigate(exitPath)}
         >
           Back
         </Button>
@@ -1128,7 +1132,7 @@ export default function LiveClassRoom() {
         <p className="text-slate-700">This class has ended.</p>
         <Button
           variant="outline"
-          onClick={() => navigate("/admin/live-classes")}
+          onClick={() => navigate(exitPath)}
         >
           Back to Live Classes
         </Button>
@@ -1144,7 +1148,12 @@ export default function LiveClassRoom() {
       ? "co-host"
       : user.role === "admin"
         ? "host"
-        : null;
+        : // A mentor assigned to this subject and batch runs the class as co-host.
+          user.role === "mentor" &&
+            (user.mentorSubjects || []).includes(cls.subject) &&
+            getLiveClassBatchIds(cls).some((b) => (user.mentorBatchIds || []).includes(b))
+          ? "co-host"
+          : null;
 
   if (!role) {
     return (
@@ -1154,7 +1163,7 @@ export default function LiveClassRoom() {
         </p>
         <Button
           variant="outline"
-          onClick={() => navigate("/admin/live-classes")}
+          onClick={() => navigate(exitPath)}
         >
           Back
         </Button>

@@ -56,6 +56,31 @@ service firebase.storage {
       allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin());
     }
 
+    // Mentor class notes and question papers. Create-only: a mentor can't
+    // overwrite or delete a file students already have.
+    match /mentorUploads/{uid}/{fileName} {
+      allow create: if isSignedIn()
+        // Storage treats an overwrite as a create, so say "new files only".
+        && resource == null
+        && request.auth.uid == uid
+        && firestore.exists(/databases/(default)/documents/mentors/$(uid))
+        && firestore.get(/databases/(default)/documents/mentors/$(uid)).data.active == true
+        && request.resource.size < 25 * 1024 * 1024
+        && (request.resource.contentType == 'application/pdf'
+          || request.resource.contentType.matches('image/.*'));
+      allow delete: if isAdmin();
+    }
+
+    // Fallback recording upload from the live room, for a mentor's own class.
+    match /recordings/{classId}/{fileName} {
+      allow create: if isSignedIn()
+        && resource == null
+        && firestore.exists(/databases/(default)/documents/mentors/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/mentors/$(request.auth.uid)).data.active == true
+        && firestore.get(/databases/(default)/documents/liveClasses/$(classId)).data.subject
+          in firestore.get(/databases/(default)/documents/mentors/$(request.auth.uid)).data.subjects;
+    }
+
     match /{allPaths=**} {
       allow read: if true;
       allow write: if isAdmin();

@@ -1238,7 +1238,7 @@ export default function LiveClassManagement() {
                     {filteredClasses.map((cls) => {
                       const canControl = isHostOrCoHost(cls, user?.id);
                       return (
-                        <TableRow>
+                        <TableRow key={cls.id}>
                           <TableCell>
                             <div className="font-bold text-slate-900">
                               {cls.name}

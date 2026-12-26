@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import QuestionText from "./QuestionText";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -270,7 +271,7 @@ export function ImportQuestionsDialog({
                   ) : null}
                 </div>
                 {q.text ? (
-                  <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{q.text}</p>
+                  <p className="whitespace-pre-wrap break-words text-sm text-slate-800"><QuestionText text={q.text} /></p>
                 ) : null}
                 {q.imageUrl ? (
                   <img

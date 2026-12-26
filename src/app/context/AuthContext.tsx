@@ -39,8 +39,10 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
+import { mentorLoginEmail } from "../features/mentors/mentorApi";
+import { isPortalAccount, signInStudentAccount } from "../features/auth/studentAccount";
 
-export type UserRole = "admin" | "student";
+export type UserRole = "admin" | "student" | "mentor";
 
 // ── Single-device session ─────────────────────────────────────────────────────
 const STUDENT_SESSION_KEY = "ka_student_session";
@@ -157,6 +159,9 @@ interface User {
   photoURL?: string;
   isGuestExamParticipant?: boolean;
   guestExamTestId?: string;
+  /** Mentors only: what the admin assigned to them. */
+  mentorSubjects?: string[];
+  mentorBatchIds?: string[];
 }
 
 interface AuthContextType {
@@ -201,6 +206,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const userDocSnap = await getDoc(userDocRef);
 
       let userData = userDocSnap.exists() ? userDocSnap.data() : null;
+
+      // Mentors are resolved first: they must never pass through the admin
+      // self-healing below, whichever login page they used.
+      if (userData?.role === "mentor") {
+        const mentorSnap = await getDoc(doc(db, "mentors", firebaseUser.uid));
+        const mentor = mentorSnap.data();
+        if (!mentor || mentor.active !== true) {
+          await signOut(auth);
+          return null;
+        }
+        return {
+          id: firebaseUser.uid,
+          email: firebaseUser.email || "",
+          name: String(mentor.name || userData.name || "Mentor"),
+          role: "mentor",
+          mentorSubjects: Array.isArray(mentor.subjects) ? mentor.subjects : [],
+          mentorBatchIds: Array.isArray(mentor.batchIds) ? mentor.batchIds : [],
+        };
+      }
 
       // Check if user is registered in admins collection
       let isDocInAdmins = false;
@@ -382,6 +406,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               // For non-anonymous email sign-ins, never bind a record belonging to another email.
               if (
                 !firebaseUser.isAnonymous &&
+                !isPortalAccount(firebaseUser.uid) &&
                 email &&
                 candidateEmail &&
                 candidateEmail !== email
@@ -443,6 +468,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (
             studentRecordId &&
             !firebaseUser.isAnonymous &&
+            !isPortalAccount(firebaseUser.uid) &&
             !options?.isFreshLogin &&
             !isLoggingInRef.current
           ) {
@@ -826,7 +852,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     role: UserRole,
   ): Promise<boolean> => {
     isLoggingInRef.current = true;
-    const cleanEmail = emailInput.trim().toLowerCase();
+    const cleanEmail =
+      role === "mentor" ? mentorLoginEmail(emailInput) : emailInput.trim().toLowerCase();
     const cleanPassword = passwordInput.trim();
     console.log(
       `[AUTH_LOGIN] Attempting login for email: "${cleanEmail}" with role: "${role}"`,
@@ -1209,8 +1236,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // (or the one opened above for the lookup). Reusing anyone else's session —
       // a Google student, an admin, or another student on a shared laptop —
       // would overwrite their users/{uid} profile and share their exam attempts.
-      let currentAuthUser = auth.currentUser;
-      if (currentAuthUser && !signedInForLookup) {
+      let currentAuthUser =
+        auth.currentUser?.uid === `portal_${studentRecordId}`
+          ? auth.currentUser
+          : await signInStudentAccount(studentRecordId, rawInput, password);
+      if (!currentAuthUser) currentAuthUser = auth.currentUser;
+      if (currentAuthUser && !signedInForLookup && currentAuthUser.uid !== `portal_${studentRecordId}`) {
         let ownSession = false;
         if (currentAuthUser.isAnonymous) {
           try {

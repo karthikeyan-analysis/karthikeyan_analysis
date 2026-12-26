@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import QuestionText from "../../components/exams/QuestionText";
 import { useNavigate, useParams } from "react-router";
 import bannerImage from "../../../banner.jpeg";
 import { useAuth } from "../../context/AuthContext";
@@ -612,7 +613,7 @@ export default function ExamResult() {
                       <div className="font-semibold text-slate-900">
                         Q{idx + 1}.{" "}
                         <span className="font-normal whitespace-pre-wrap">
-                          {q.text}
+                          <QuestionText text={q.text} />
                         </span>
                       </div>
                       <div className="flex items-center gap-2">

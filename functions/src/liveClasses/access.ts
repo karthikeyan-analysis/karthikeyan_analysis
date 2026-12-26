@@ -7,6 +7,15 @@ export type CallerAccess =
   | { kind: "student"; studentRecordId: string }
   | { kind: "denied"; reason: string };
 
+/** Mirrors mentorCoversClass() in firestore.rules. */
+export function mentorCoversClass(mentor: Record<string, any>, cls: Record<string, any>): boolean {
+  const batchIds: string[] = cls.batchIds?.length ? cls.batchIds : cls.batchId ? [cls.batchId] : [];
+  return (
+    (mentor.subjects || []).includes(cls.subject) &&
+    batchIds.some((b) => (mentor.batchIds || []).includes(b))
+  );
+}
+
 /**
  * Single source of truth for "who is this caller relative to this liveClass".
  * Used by realtimeProxy, getRecordingUploadUrl, and getRecordingPlaybackUrl
@@ -17,10 +26,23 @@ export async function resolveCallerAccess(
   uid: string,
   cls: Record<string, any>,
 ): Promise<CallerAccess> {
-  const [userSnap, adminSnap] = await Promise.all([
+  const [userSnap, adminSnap, mentorSnap] = await Promise.all([
     db.collection("users").doc(uid).get(),
     db.collection("admins").doc(uid).get(),
+    db.collection("mentors").doc(uid).get(),
   ]);
+
+  // Mentors first: a deactivated mentor must not keep access through an old
+  // host assignment, and an active one only reaches their own subjects/batches.
+  if (mentorSnap.exists) {
+    const mentor = mentorSnap.data() as Record<string, any>;
+    if (mentor.active !== true) return { kind: "denied", reason: "Your mentor account is deactivated." };
+    if (!mentorCoversClass(mentor, cls)) {
+      return { kind: "denied", reason: "This class is not assigned to you." };
+    }
+    return (cls.hostUids || []).includes(uid) ? { kind: "host" } : { kind: "co-host" };
+  }
+
   const userDoc = userSnap.data() as Record<string, any> | undefined;
   const adminDoc = adminSnap.data() as Record<string, any> | undefined;
   // Check explicit host / co-host assignment on the live class first

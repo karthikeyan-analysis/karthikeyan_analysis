@@ -113,6 +113,10 @@ export interface ExamTest {
   endAt: string; // ISO
   durationMinutes: number;
   totalQuestions: number;
+  /** "No. of Questions" entered when scheduling, before the questions are added. */
+  plannedQuestions?: number;
+  /** false on a brand-new test until the date and time are chosen in step 3. */
+  scheduleSet?: boolean;
   totalMarks: number;
   /** Default marks applied to new questions (1, 1.5, or 2). */
   defaultMarksPerQuestion?: number;

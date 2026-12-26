@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import * as XLSX from "xlsx";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
@@ -23,6 +23,7 @@ export default function WorksheetSubmissions() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
   const [ws, setWs] = useState<Worksheet | null>(null);
   const [subs, setSubs] = useState<WorksheetSubmission[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +53,16 @@ export default function WorksheetSubmissions() {
     ws?.questions.forEach((q) => { m[q.id] = s.marks?.[q.id] != null ? String(s.marks[q.id]) : ""; });
     setMarks(m);
   };
+
+  // Links from the management page jump straight to one student's answers.
+  useEffect(() => {
+    const uid = params.get("uid");
+    const target = uid && !loading ? subs.find((s) => s.uid === uid) : null;
+    if (!target) return;
+    open(target);
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, ws]);
 
   if (loading) return <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>;
   if (!ws) return <div className="text-sm text-slate-600">Worksheet not found.</div>;

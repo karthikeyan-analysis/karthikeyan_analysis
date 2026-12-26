@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import QuestionText from "../../components/exams/QuestionText";
 import { useNavigate, useParams } from "react-router";
 import { useAuth } from "../../context/AuthContext";
 import bannerImage from "../../../banner.jpeg";
@@ -6,7 +7,6 @@ import { Button } from "../../components/ui/button";
 import { Card, CardContent } from "../../components/ui/card";
 import { Badge } from "../../components/ui/badge";
 import { cn } from "../../components/ui/utils";
-import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Checkbox } from "../../components/ui/checkbox";
 import {
@@ -19,6 +19,7 @@ import {
   CandidateSidebar,
   CbtFooter,
   CbtLogoBar,
+  CbtSignInField,
   PaletteShape,
   cbtSystemName,
 } from "../../components/exams/CbtParts";
@@ -76,17 +77,21 @@ import {
   Clock,
   Eye,
   FileQuestion,
-  Flag,
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
   Info,
   Layers,
   Loader2,
   Megaphone,
   Pause,
   Radio,
-  Save,
   ShieldAlert,
   Smartphone,
   Timer,
+  TriangleAlert,
+  UserRound,
+  Lock,
   Video,
   Volume2,
   VolumeX,
@@ -474,6 +479,8 @@ export default function TakeExam({
   const [instructionsChecked, setInstructionsChecked] = useState(false);
   /** Candidate has pressed "Sign In" on the verification screen (per page load). */
   const [loginConfirmed, setLoginConfirmed] = useState(false);
+  const [paletteHidden, setPaletteHidden] = useState(false);
+  const questionScrollRef = useRef<HTMLDivElement>(null);
   /** 1 = "Instructions", 2 = "Other Important Instructions" + declaration. */
   const [instructionPage, setInstructionPage] = useState<1 | 2>(1);
   const [showInstructionsDialog, setShowInstructionsDialog] = useState(false);
@@ -1477,7 +1484,7 @@ export default function TakeExam({
     return (
       <div className={cn("min-h-screen flex flex-col bg-white", CBT_FONT)}>
         <CbtLogoBar />
-        <div className="bg-slate-600 px-4 py-3 text-white">
+        <div className="bg-[#666666] px-4 py-3 text-white">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="text-xs">System Name :</div>
@@ -1524,25 +1531,20 @@ export default function TakeExam({
               Login
             </div>
             <div className="space-y-3 p-5">
-              <Input
-                readOnly
-                value={candidateIdLabel}
-                aria-label="Candidate ID"
-                className="bg-white"
-              />
+              <CbtSignInField icon={UserRound} label="Candidate ID" value={candidateIdLabel} readOnly />
               {needsPasscode ? (
                 <>
-                  <Input
+                  <CbtSignInField
+                    icon={Lock}
                     type="password"
                     autoFocus
+                    label="Test passcode"
+                    placeholder="Test passcode"
                     value={pwInput}
-                    onChange={(e) => {
-                      setPwInput(e.target.value);
+                    onChange={(value) => {
+                      setPwInput(value);
                       setPwError(null);
                     }}
-                    placeholder="Test passcode"
-                    aria-label="Test passcode"
-                    className="bg-white"
                   />
                   {pwError ? (
                     <div className="text-sm text-rose-600">{pwError}</div>
@@ -1782,6 +1784,12 @@ export default function TakeExam({
   };
   for (const { q } of sectionItems) legendCounts[paletteStatus[q.id] ?? "not_visited"]++;
 
+  // TNPSC style: with "Answer not known" offered (or blanks refused) every question must be attempted.
+  const isMandatory = (q?: ExamQuestionPublic) =>
+    Boolean(q) &&
+    (!getEffectiveExamSettings(test).allowBlankAnswers ||
+      (q!.options || []).some((o) => (o || "").trim().toLowerCase() === "answer not known"));
+
   const timerUrgent = timeLeftSeconds <= 60 && !isAttemptSubmitted;
   const timeLeftLabel = isAttemptSubmitted
     ? "0:00"
@@ -1808,7 +1816,7 @@ export default function TakeExam({
       <CbtLogoBar />
 
       {/* Test title strip */}
-      <div className="shrink-0 flex items-center justify-between gap-3 bg-slate-700 px-3 py-1 text-xs text-white">
+      <div className="shrink-0 flex items-center justify-between gap-3 bg-[#373737] px-3 py-1.5 text-xs text-white">
         <div className="flex min-w-0 items-center gap-3">
           <span className="truncate font-medium text-yellow-300">
             {test.title}
@@ -1818,10 +1826,6 @@ export default function TakeExam({
               Submitted
             </Badge>
           ) : null}
-          <span className="hidden md:inline text-slate-200">
-            {questions.length} Questions · {test.totalMarks} Marks ·{" "}
-            {test.durationMinutes} Min
-          </span>
         </div>
         <button
           type="button"
@@ -1834,7 +1838,12 @@ export default function TakeExam({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
-        <div className="lg:h-full grid grid-cols-1 lg:grid-cols-[1fr_320px]">
+        <div
+          className={cn(
+            "lg:h-full grid grid-cols-1",
+            paletteHidden ? "lg:grid-cols-[1fr_0px]" : "lg:grid-cols-[1fr_320px]",
+          )}
+        >
           {/* ── Question area ── */}
           <section className="relative flex min-h-[80vh] lg:min-h-0 flex-col">
             {submitting && (
@@ -1853,8 +1862,17 @@ export default function TakeExam({
               </div>
             )}
 
-            <div className="shrink-0 px-3 pt-2">
-              <span className="inline-flex items-center gap-1.5 rounded-t bg-sky-600 px-3 py-1 text-xs font-semibold text-white">
+            <button
+              type="button"
+              aria-label={paletteHidden ? "Show question panel" : "Hide question panel"}
+              onClick={() => setPaletteHidden((v) => !v)}
+              className="absolute right-0 top-1/2 z-20 hidden h-14 w-5 -translate-y-1/2 items-center justify-center rounded-l bg-black text-white lg:flex"
+            >
+              {paletteHidden ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
+
+            <div className="shrink-0 bg-[#eeeeee] px-3 pb-2 pt-2">
+              <span className="relative inline-flex items-center gap-1.5 rounded-sm bg-[#147db2] px-4 py-1.5 text-xs font-semibold text-white after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-[6px] after:border-transparent after:border-t-[#147db2] after:content-['']">
                 Group 1
                 <Info className="h-3.5 w-3.5" />
               </span>
@@ -1900,19 +1918,40 @@ export default function TakeExam({
             </div>
 
             <div className="shrink-0 flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5">
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-base font-extrabold text-slate-900">
                 Question No. {currentIndex + 1}
               </h2>
-              <span className="text-xs text-slate-600">
-                Marks:{" "}
-                <span className="font-semibold text-slate-900">
-                  {currentQuestion?.marks ?? 0}
+              <span className="flex items-center gap-3 text-xs text-slate-600">
+                <span>
+                  Marks:{" "}
+                  <span className="font-semibold text-slate-900">
+                    {currentQuestion?.marks ?? 0}
+                  </span>
                 </span>
+                <button
+                  type="button"
+                  aria-label="Scroll down"
+                  onClick={() =>
+                    questionScrollRef.current?.scrollBy({ top: 240, behavior: "smooth" })
+                  }
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1d7fc4] text-white"
+                >
+                  <ArrowDown className="h-5 w-5" strokeWidth={3} />
+                </button>
               </span>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-smooth">
+            <div
+              ref={questionScrollRef}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-smooth"
+            >
               <div className="p-4 flex flex-col gap-4">
+                {isMandatory(currentQuestion) && !isAttemptSubmitted ? (
+                  <div className="flex items-center gap-3 border border-[#e8a33d] bg-[#f7f6cd] px-4 py-3 text-sm font-bold text-slate-900">
+                    <TriangleAlert className="h-8 w-8 shrink-0 fill-[#f5a80c] text-white" />
+                    Note: This question is mandatory for you to attempt.
+                  </div>
+                ) : null}
                 {currentQuestion?.imageUrl ? (
                   <ExamQuestionImageFrame
                     src={currentQuestion.imageUrl}
@@ -1925,7 +1964,7 @@ export default function TakeExam({
 
                 {currentQuestion?.text?.trim() ? (
                   <div className="text-slate-900 text-base leading-relaxed whitespace-pre-wrap">
-                    {currentQuestion.text}
+                    <QuestionText text={currentQuestion.text} />
                   </div>
                 ) : null}
 
@@ -2030,9 +2069,9 @@ export default function TakeExam({
               <div className="flex items-center gap-2 flex-wrap">
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="lg"
                   className={cn(
-                    "bg-white",
+                    "rounded-sm bg-white font-normal",
                     isCurrentMarkedForReview &&
                       "border-violet-600 bg-violet-600 text-white hover:bg-violet-700 hover:text-white",
                   )}
@@ -2042,12 +2081,6 @@ export default function TakeExam({
                   }}
                   disabled={!isAttemptActive}
                 >
-                  <Flag
-                    className={cn(
-                      "w-4 h-4 mr-2",
-                      isCurrentMarkedForReview && "fill-current",
-                    )}
-                  />
                   {isCurrentMarkedForReview
                     ? currentIndex === questions.length - 1
                       ? "Unmark"
@@ -2058,8 +2091,8 @@ export default function TakeExam({
                 </Button>
                 <Button
                   variant="outline"
-                  size="sm"
-                  className="bg-white"
+                  size="lg"
+                  className="rounded-sm bg-white font-normal"
                   onClick={handleClear}
                   disabled={!isAttemptActive}
                 >
@@ -2069,8 +2102,8 @@ export default function TakeExam({
 
               <div className="flex items-center gap-2 sm:justify-end">
                 <Button
-                  size="sm"
-                  className="bg-sky-700 hover:bg-sky-800 text-white"
+                  size="lg"
+                  className="rounded-sm bg-[#147db2] px-8 text-white hover:bg-[#106a98]"
                   onClick={() => {
                     // Save in the background; don't make the student wait on the network.
                     void handleManualSave();
@@ -2078,11 +2111,7 @@ export default function TakeExam({
                   }}
                   disabled={!isAttemptActive || submitting}
                 >
-                  {saving ? (
-                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                  ) : (
-                    <Save className="w-4 h-4 mr-2" />
-                  )}
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
                   {currentIndex < questions.length - 1 ? "Save & Next" : "Save"}
                 </Button>
               </div>
@@ -2090,7 +2119,12 @@ export default function TakeExam({
           </section>
 
           {/* ── Right panel: candidate, legend, palette ── */}
-          <aside className="flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l border-slate-300 bg-white lg:overflow-y-auto">
+          <aside
+            className={cn(
+              "flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l border-slate-300 bg-white lg:overflow-y-auto",
+              paletteHidden && "lg:hidden",
+            )}
+          >
             <div className="shrink-0 flex items-center gap-3 border-b border-slate-200 p-3">
               <CandidatePhoto
                 photoURL={photoURL}
@@ -2228,14 +2262,14 @@ export default function TakeExam({
               </div>
             </div>
 
-            <div className="shrink-0 bg-sky-700 px-3 py-1.5 text-sm font-bold text-white">
+            <div className="shrink-0 bg-[#147db2] px-3 py-2 text-base font-bold text-white">
               {activeSection?.name}
             </div>
-            <div className="shrink-0 px-3 pt-2 text-xs font-bold text-slate-700">
+            <div className="shrink-0 bg-[#e5f6fd] px-3 pt-2 text-xs font-bold text-slate-700">
               Choose a Question
             </div>
             <div
-              className="flex-1 min-h-[120px] overflow-y-auto overscroll-contain p-3"
+              className="flex-1 min-h-[120px] overflow-y-auto overscroll-contain bg-[#e5f6fd] p-3"
               aria-label="Question navigation"
             >
               <div className="grid grid-cols-4 gap-2.5 justify-items-center">
@@ -2247,6 +2281,7 @@ export default function TakeExam({
                     current={idx === currentIndex}
                     onClick={() => goToQuestion(idx)}
                     title={`Question ${idx + 1}`}
+                    required={isMandatory(q)}
                   />
                 ))}
               </div>

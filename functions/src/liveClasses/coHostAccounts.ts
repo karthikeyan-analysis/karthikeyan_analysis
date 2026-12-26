@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 
-async function assertFullAdmin(uid: string) {
+export async function assertFullAdmin(uid: string) {
   const db = admin.firestore();
   const [userSnap, adminSnap] = await Promise.all([
     db.collection("users").doc(uid).get(),
@@ -11,11 +11,11 @@ async function assertFullAdmin(uid: string) {
   const adm = adminSnap.data() as Record<string, any> | undefined;
   const isAdmin = user?.role === "admin" || adm?.role === "admin";
   if (!isAdmin) {
-    throw new HttpsError("permission-denied", "Only admins can manage co-hosts.");
+    throw new HttpsError("permission-denied", "Only admins can manage staff accounts.");
   }
   // Co-host accounts cannot create/delete other co-hosts.
   if (adm?.kind === "cohost" || user?.adminKind === "cohost") {
-    throw new HttpsError("permission-denied", "Co-hosts cannot manage other co-host accounts.");
+    throw new HttpsError("permission-denied", "Co-hosts cannot manage staff accounts.");
   }
 }
 

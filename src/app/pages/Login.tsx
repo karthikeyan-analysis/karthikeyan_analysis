@@ -121,6 +121,9 @@ export default function Login({ role = "student" }: LoginProps) {
     if (role === "admin" && user?.role === "admin") {
       navigate(user.adminKind === "cohost" ? "/admin/live-classes" : "/admin", { replace: true });
     }
+    if (role === "mentor" && user?.role === "mentor") {
+      navigate("/mentor", { replace: true });
+    }
   }, [authLoading, loading, usernameLoading, navigate, role, user]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -133,9 +136,13 @@ export default function Login({ role = "student" }: LoginProps) {
       if (success) {
         // Co-hosts are redirected by the effect above once user.adminKind is set;
         // fall back to /admin which AdminOnlyRoute remaps for co-hosts.
-        navigate(role === "admin" ? "/admin" : "/student");
+        navigate(role === "admin" ? "/admin" : role === "mentor" ? "/mentor" : "/student");
       } else {
-        setError("Invalid email or password. Please check your credentials.");
+        setError(
+          role === "mentor"
+            ? "Invalid username or password, or the account has been deactivated."
+            : "Invalid email or password. Please check your credentials.",
+        );
       }
     } catch (err: any) {
       const errorMessage =
@@ -215,18 +222,21 @@ export default function Login({ role = "student" }: LoginProps) {
           <CardDescription className="text-base">
             {role === "admin"
               ? "Secure Admin Portal Access"
-              : "Secure Student Portal Access"}
+              : role === "mentor"
+                ? "Mentor Panel Sign In"
+                : "Secure Student Portal Access"}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          {role === "admin" ? (
+          {role !== "student" ? (
             <form onSubmit={handleSubmit} className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="email">Email Address</Label>
+                <Label htmlFor="email">{role === "mentor" ? "Username" : "Email Address"}</Label>
                 <Input
                   id="email"
-                  type="email"
-                  placeholder="your.email@edu.com"
+                  type={role === "mentor" ? "text" : "email"}
+                  autoComplete="username"
+                  placeholder={role === "mentor" ? "e.g. karthik" : "your.email@edu.com"}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -414,7 +424,9 @@ export default function Login({ role = "student" }: LoginProps) {
               <p className="text-xs text-center text-slate-500">
                 {role === "admin"
                   ? "Admins and co-hosts sign in here with the email and password shared with them."
-                  : "Students sign in with their Google account or admin-provided credentials."}
+                  : role === "mentor"
+                    ? "Mentors sign in with the username and password given by the main admin."
+                    : "Students sign in with their Google account or admin-provided credentials."}
               </p>
               {role === "admin" && (
                 <p className="text-sm text-center text-slate-600 mt-2">
