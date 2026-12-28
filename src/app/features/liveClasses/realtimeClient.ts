@@ -47,7 +47,7 @@ async function fetchIceServers(
   try {
     const url = `${REALTIME_PROXY_PATH}/generate-ice-servers?classId=${encodeURIComponent(classId)}`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
+    const timeout = setTimeout(() => controller.abort(), 10000); // a cold server function can need several seconds
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${idToken}` },
       signal: controller.signal,
