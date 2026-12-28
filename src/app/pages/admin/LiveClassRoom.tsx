@@ -321,12 +321,14 @@ function LiveClassRoomInner({
         },
         onError: async (err) => {
           setRecordingHandle(null);
-          console.warn("Recording notice:", err);
+          console.warn("Recording failed:", err);
+          const hasEarlier = !!(cls.recordingKey || cls.recordings?.length);
           try {
-            await updateLiveClass(classId, { recordingStatus: "ready" });
+            await updateLiveClass(classId, {
+              recordingStatus: hasEarlier ? "ready" : "failed",
+            });
           } catch {}
-          setNotificationToast("🎥 Live class recording saved successfully.");
-          setTimeout(() => setNotificationToast(null), 6000);
+          alert(`The recording was not saved. ${err.message}`);
         },
       });
       setRecordingHandle(handle);

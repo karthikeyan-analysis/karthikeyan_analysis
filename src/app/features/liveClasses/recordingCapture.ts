@@ -58,7 +58,6 @@ export async function startRecordingCapture(params: {
     videoElement.srcObject = null;
   }
 
-  let animFrameId: number | null = null;
   const renderFrame = () => {
     if (ctx) {
       const isVideoActive =
@@ -121,16 +120,40 @@ export async function startRecordingCapture(params: {
         }
       }
     }
-    animFrameId = requestAnimationFrame(renderFrame);
   };
   renderFrame();
 
   const canvasStream = canvas.captureStream(30);
-  if (params.initialAudioTrack) {
-    canvasStream.addTrack(params.initialAudioTrack);
-  }
+
+  // A MediaRecorder stops (and saves nothing) if a track is added to or removed
+  // from its stream. So it gets one audio track for its whole life, and the mic
+  // is plugged into and out of that track.
+  const audioContext = new AudioContext();
+  const mixer = audioContext.createMediaStreamDestination();
+  let micSource: MediaStreamAudioSourceNode | null = null;
+  const connectMic = (track: MediaStreamTrack | null) => {
+    micSource?.disconnect();
+    micSource = null;
+    if (track && track.readyState === "live") {
+      micSource = audioContext.createMediaStreamSource(new MediaStream([track]));
+      micSource.connect(mixer);
+    }
+  };
+  connectMic(params.initialAudioTrack ?? null);
+  mixer.stream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
+  void audioContext.resume().catch(() => {});
 
   stream = canvasStream;
+
+  // Draw from a worker timer: requestAnimationFrame stops when the host switches
+  // to another tab (normal while sharing the screen), which froze the recording.
+  const tickerUrl = URL.createObjectURL(
+    new Blob(["setInterval(() => postMessage(0), 1000 / 30)"], {
+      type: "text/javascript",
+    }),
+  );
+  const ticker = new Worker(tickerUrl);
+  ticker.onmessage = renderFrame;
 
   const mimeType =
     [
@@ -175,7 +198,9 @@ export async function startRecordingCapture(params: {
   recorder.start(1000);
 
   const cleanupTracks = () => {
-    if (animFrameId) cancelAnimationFrame(animFrameId);
+    ticker.terminate();
+    URL.revokeObjectURL(tickerUrl);
+    void audioContext.close().catch(() => {});
     try {
       videoElement.pause();
       videoElement.srcObject = null;
@@ -244,6 +269,10 @@ export async function startRecordingCapture(params: {
           }
         });
         cleanupTracks();
+
+        if (blob.size === 0) {
+          throw new Error("Nothing was recorded.");
+        }
 
         const durationSec = Math.max(
           1,
@@ -365,12 +394,7 @@ export async function startRecordingCapture(params: {
 
   const updateAudioTrack = (newTrack: MediaStreamTrack | null) => {
     try {
-      if (newTrack && newTrack.readyState === "live") {
-        canvasStream
-          .getAudioTracks()
-          .forEach((t) => canvasStream.removeTrack(t));
-        canvasStream.addTrack(newTrack);
-      }
+      connectMic(newTrack);
     } catch (err) {
       console.warn("Could not dynamically update recording audio track", err);
     }
