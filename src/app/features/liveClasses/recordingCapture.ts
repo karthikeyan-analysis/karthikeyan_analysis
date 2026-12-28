@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { functions, storage } from "../../../config/firebase";
+import { makeSeekableWebm } from "./webmSeekable";
 
 export interface RecordingResult {
   key: string;
@@ -41,7 +42,8 @@ export async function startRecordingCapture(params: {
   const canvas = document.createElement("canvas");
   canvas.width = 1280;
   canvas.height = 720;
-  const ctx = canvas.getContext("2d");
+  // Opaque: a transparent canvas records an extra alpha channel nobody sees.
+  const ctx = canvas.getContext("2d", { alpha: false });
 
   const videoElement = document.createElement("video");
   videoElement.autoplay = true;
@@ -280,6 +282,12 @@ export async function startRecordingCapture(params: {
         );
         params.onUploading?.();
 
+        // Add the length and seek index, so viewers can move around in the video.
+        const video = await makeSeekableWebm(blob).catch((err) => {
+          console.warn("Could not index the recording for seeking", err);
+          return blob;
+        });
+
         const recordingKey = `recordings/${params.classId}/rec_${Date.now()}.webm`;
 
         let downloadUrl: string | undefined = undefined;
@@ -316,7 +324,7 @@ export async function startRecordingCapture(params: {
               const putRes = await fetch(cleanUploadUrl, {
                 method: "PUT",
                 headers: { "Content-Type": cleanHeaderContentType },
-                body: blob,
+                body: video,
                 signal: controller.signal,
               });
               clearTimeout(timeoutId);
@@ -336,7 +344,7 @@ export async function startRecordingCapture(params: {
         // Firebase Cloud Storage Upload for instant HTML5 video streaming URL
         try {
           const storageRef = ref(storage, recordingKey);
-          const uploadSnap = await uploadBytes(storageRef, blob, {
+          const uploadSnap = await uploadBytes(storageRef, video, {
             contentType: mimeType,
           });
           downloadUrl = await getDownloadURL(uploadSnap.ref);
@@ -347,9 +355,8 @@ export async function startRecordingCapture(params: {
         // Tier 3 Emergency Fallback: Browser Direct Download if all cloud uploads fail
         if (!r2Key && !downloadUrl && chunks.length > 0) {
           try {
-            const fallbackBlob = new Blob(chunks, { type: mimeType });
             const a = document.createElement("a");
-            a.href = URL.createObjectURL(fallbackBlob);
+            a.href = URL.createObjectURL(video);
             a.download = `live-class-${params.classId}-${Date.now()}.webm`;
             document.body.appendChild(a);
             a.click();
@@ -365,7 +372,7 @@ export async function startRecordingCapture(params: {
         const finalResult: RecordingResult = {
           key: r2Key || recordingKey,
           durationSec,
-          sizeBytes: blob.size,
+          sizeBytes: video.size,
           ...(downloadUrl ? { downloadUrl } : {}),
         };
         params.onUploaded(finalResult);
