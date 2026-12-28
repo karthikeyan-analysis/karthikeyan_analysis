@@ -182,7 +182,8 @@ function removeUndefinedFields(obj: any): any {
   if (Array.isArray(obj)) {
     return obj.map(removeUndefinedFields);
   }
-  if (typeof obj === "object") {
+  // Plain objects only: copying deleteField() would save it as ordinary data.
+  if (typeof obj === "object" && Object.getPrototypeOf(obj) === Object.prototype) {
     const clean: Record<string, any> = {};
     for (const key of Object.keys(obj)) {
       if (obj[key] !== undefined) {

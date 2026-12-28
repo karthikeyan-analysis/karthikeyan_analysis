@@ -287,17 +287,17 @@ export async function startRecordingCapture(params: {
 
         // Tier 1: Cloudflare R2 Upload
         try {
+          // The link fetched at the start expires after an hour, so a longer
+          // class needs a fresh one now.
           let uploadData: any = prefetchedUploadData;
-          if (!uploadData) {
-            try {
-              const res = await getUploadUrl({
-                classId: params.classId,
-                contentType: mimeType,
-              });
-              uploadData = res.data;
-            } catch (getErr) {
-              console.warn("R2 presigned upload URL notice:", getErr);
-            }
+          try {
+            const res = await getUploadUrl({
+              classId: params.classId,
+              contentType: mimeType,
+            });
+            uploadData = res.data;
+          } catch (getErr) {
+            console.warn("R2 presigned upload URL notice:", getErr);
           }
 
           if (uploadData?.url) {
@@ -306,7 +306,8 @@ export async function startRecordingCapture(params: {
               .replace(/[\r\n]/g, "");
 
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 120000);
+            // A long class is hundreds of MB; two minutes was not enough to send it.
+            const timeoutId = setTimeout(() => controller.abort(), 30 * 60 * 1000);
 
             try {
               const cleanHeaderContentType = mimeType.includes("mp4")
@@ -356,6 +357,9 @@ export async function startRecordingCapture(params: {
           } catch (e) {
             console.error("Local fallback download failed", e);
           }
+          throw new Error(
+            "The upload failed. A copy was saved to this computer's Downloads folder.",
+          );
         }
 
         const finalResult: RecordingResult = {
