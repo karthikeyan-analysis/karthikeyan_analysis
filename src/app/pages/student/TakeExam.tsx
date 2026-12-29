@@ -254,12 +254,23 @@ export default function TakeExam({
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
   const [showTabWarningModal, setShowTabWarningModal] = useState(false);
 
+  // Whether a live session is running must be known before deciding if the
+  // student may start: it opens the test window and picks the batches.
+  const [liveChecked, setLiveChecked] = useState(false);
+  const [hasAttempt, setHasAttempt] = useState(false);
   useEffect(() => {
     if (!id) return;
+    setLiveChecked(false);
+    // Never hold the page for good if the session list cannot be read.
+    const giveUp = window.setTimeout(() => setLiveChecked(true), 6000);
     const unsub = subscribeToActiveLiveTestForTest(id, (session) => {
       setLiveSession(session);
+      setLiveChecked(true);
     });
-    return unsub;
+    return () => {
+      window.clearTimeout(giveUp);
+      unsub();
+    };
   }, [id]);
 
   const totalAnsweredCount = useMemo(
@@ -621,6 +632,7 @@ export default function TakeExam({
         if (cancelled) return;
 
         setTest(t);
+        setHasAttempt(Boolean(existingAttempt));
 
         // If the student already started this test (in_progress), bypass password & instruction screens
         // so they instantly resume the test and timer without re-entering password or reading instructions again.
@@ -702,6 +714,7 @@ export default function TakeExam({
     if (!test) return;
     if (test.accessPasswordHash && !pwVerified) return;
     if (!instructionsOk) return;
+    if (!liveChecked) return;
     let cancelled = false;
 
     // A flaky connection often fails the first read and succeeds a moment later.
@@ -893,6 +906,7 @@ export default function TakeExam({
     user?.studentRecordId,
     examSessionKey,
     questionsReloadKey,
+    liveChecked,
   ]);
 
   // Keep images downloading in the order this student will see them.
@@ -1258,11 +1272,31 @@ export default function TakeExam({
       ? [user.batchId]
       : [];
 
+  // The host picks the batches when starting a live test; they need not be the
+  // batches the test itself is assigned to.
+  const liveForMyBatch =
+    liveSession?.status === "active" &&
+    enrolledBatches.some(
+      (bid) => liveSession.batchId === bid || liveSession.batchIds?.includes(bid),
+    );
+
   const canAccessAsEnrolled =
     !isGuestParticipant &&
     enrolledBatches.length > 0 &&
-    enrolledBatches.some((bid) => examIncludesBatch(test, bid)) &&
+    (enrolledBatches.some((bid) => examIncludesBatch(test, bid)) ||
+      liveForMyBatch ||
+      // Their own attempt stays visible after the live session has ended.
+      hasAttempt ||
+      Boolean(attemptStatus)) &&
     enrolledStudentsCanAccessTest(test);
+
+  if (!canAccessAsGuest && !canAccessAsEnrolled && !liveChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-slate-500">
+        Loading…
+      </div>
+    );
+  }
 
   if (!canAccessAsGuest && !canAccessAsEnrolled) {
     return (
