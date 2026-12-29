@@ -368,23 +368,24 @@ export default function ConductLiveTest() {
   }, [camera, mic]);
 
   // Wire admin's local camera stream into the <video> element
-  const adminVideoRef = useRef<HTMLVideoElement>(null);
+  // Held in state: the <video> appears only once a session is open, which is
+  // after this effect first runs.
+  const [adminVideoEl, setAdminVideoEl] = useState<HTMLVideoElement | null>(null);
   useEffect(() => {
+    if (!adminVideoEl) return;
     const sub = camera.broadcastTrack$.subscribe((bt) => {
-      const el = adminVideoRef.current;
-      if (!el) return;
       const track =
         bt && typeof bt === "object" && "track" in bt ? (bt as any).track : bt;
       if (track) {
         const ms = new MediaStream();
         ms.addTrack(track as MediaStreamTrack);
-        el.srcObject = ms;
+        adminVideoEl.srcObject = ms;
       } else {
-        el.srcObject = null;
+        adminVideoEl.srcObject = null;
       }
     });
     return () => sub.unsubscribe();
-  }, [camera.broadcastTrack$]);
+  }, [camera.broadcastTrack$, adminVideoEl]);
 
   // Toggle mic/camera/screenshare sources
   const handleToggleMic = () => {
@@ -1659,7 +1660,7 @@ export default function ConductLiveTest() {
                         <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-slate-800">
                           {/* Real camera feed */}
                           <video
-                            ref={adminVideoRef}
+                            ref={setAdminVideoEl}
                             autoPlay
                             muted
                             playsInline
