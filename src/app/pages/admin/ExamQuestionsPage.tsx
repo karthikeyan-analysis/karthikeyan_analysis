@@ -845,13 +845,11 @@ export default function ExamQuestionsPage() {
               <ExamQuestionImageFrame
                 src={q.imagePreviewUrl}
                 alt={`Question ${displayPos + 1} preview`}
-                questionNo={displayPos + 1}
               />
             ) : q.imageUrl ? (
               <ExamQuestionImageFrame
                 src={q.imageUrl}
                 alt={`Question ${displayPos + 1}`}
-                questionNo={displayPos + 1}
               />
             ) : (
               <div className="text-xs text-slate-500">

@@ -643,7 +643,6 @@ export default function ExamResult() {
                       <ExamQuestionImageFrame
                         src={q.imageUrl}
                         alt={`Question ${idx + 1} figure`}
-                        questionNo={q.questionNo ?? idx + 1}
                         className="mt-3"
                       />
                     ) : null}

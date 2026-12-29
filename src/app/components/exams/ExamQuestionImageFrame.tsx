@@ -5,7 +5,6 @@ import { cn } from "../ui/utils";
 type ExamQuestionImageFrameProps = {
   src: string;
   alt: string;
-  questionNo?: number;
   className?: string;
   /** `viewport` caps height (admin previews). `full` shows the entire pasted screenshot. */
   display?: "viewport" | "full";
@@ -25,7 +24,6 @@ export function ExamQuestionImageFrame(props: ExamQuestionImageFrameProps) {
 function Frame({
   src,
   alt,
-  questionNo,
   className,
   display = "viewport",
   zoomable = false,
@@ -55,16 +53,6 @@ function Frame({
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 bg-gradient-to-r from-slate-100 to-slate-50">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-          Question figure
-        </span>
-        {questionNo != null ? (
-          <span className="text-[11px] font-medium text-slate-500 tabular-nums">
-            Q{questionNo}
-          </span>
-        ) : null}
-      </div>
       <div
         className={cn(
           "relative flex items-center justify-center bg-slate-50",

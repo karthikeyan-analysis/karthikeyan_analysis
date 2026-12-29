@@ -1990,7 +1990,6 @@ export default function TakeExam({
                   <ExamQuestionImageFrame
                     src={currentQuestion.imageUrl}
                     alt={`Question ${currentIndex + 1} figure`}
-                    questionNo={currentQuestion.questionNo ?? currentIndex + 1}
                     display="full"
                     zoomable
                   />
