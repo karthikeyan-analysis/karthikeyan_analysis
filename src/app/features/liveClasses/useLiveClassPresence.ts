@@ -288,6 +288,18 @@ export function useLiveClassPresence(params: {
     };
   }, [connectionState, partyTracks, reconnect]);
 
+  // A session can die while the connection sits in "new" or "connecting", which
+  // the handler above never sees. Cloudflare then answers every request for it
+  // with 410, so whatever the state, a long gap means starting a new session.
+  useEffect(() => {
+    if (!partyTracks || isPcConnected || connectError) return;
+    const t = window.setTimeout(() => {
+      console.warn("[live-class] Still not connected, starting a new media session");
+      reconnect();
+    }, 20000);
+    return () => window.clearTimeout(t);
+  }, [partyTracks, isPcConnected, connectError, reconnect]);
+
   // Stuck in "new"/"connecting" usually means ICE/TURN or mic permission never completed on initial join.
   useEffect(() => {
     if (!partyTracks || isPcConnected || connectError) return;
