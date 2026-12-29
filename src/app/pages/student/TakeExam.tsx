@@ -1874,12 +1874,12 @@ export default function TakeExam({
       <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
         <div
           className={cn(
-            "lg:h-full grid grid-cols-1",
+            "flex h-full flex-col lg:grid",
             paletteHidden ? "lg:grid-cols-[1fr_0px]" : "lg:grid-cols-[1fr_320px]",
           )}
         >
           {/* ── Question area ── */}
-          <section className="relative flex min-h-[80vh] lg:min-h-0 flex-col">
+          <section className="relative flex h-full min-h-[430px] shrink-0 flex-col lg:h-auto lg:min-h-0 lg:shrink">
             {submitting && (
               <div
                 className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/95 backdrop-blur-sm p-4 text-center"
@@ -1977,7 +1977,7 @@ export default function TakeExam({
 
             <div
               ref={questionScrollRef}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-smooth"
+              className="flex-1 min-h-0 overflow-y-auto lg:overscroll-contain scroll-smooth"
             >
               <div className="p-4 flex flex-col gap-4">
                 {isMandatory(currentQuestion) && !isAttemptSubmitted ? (
@@ -2099,13 +2099,13 @@ export default function TakeExam({
               </div>
             </div>
 
-            <div className="shrink-0 border-t border-slate-300 bg-slate-50 px-3 py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2 flex-wrap">
+            <div className="shrink-0 border-t border-slate-300 bg-slate-50 px-3 py-2 flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-between">
+              <div className="contents sm:flex sm:items-center sm:gap-2 sm:flex-wrap">
                 <Button
                   variant="outline"
                   size="lg"
                   className={cn(
-                    "rounded-sm bg-white font-normal",
+                    "w-full rounded-sm bg-white font-normal sm:w-auto",
                     isCurrentMarkedForReview &&
                       "border-violet-600 bg-violet-600 text-white hover:bg-violet-700 hover:text-white",
                   )}
@@ -2126,7 +2126,7 @@ export default function TakeExam({
                 <Button
                   variant="outline"
                   size="lg"
-                  className="rounded-sm bg-white font-normal"
+                  className="flex-1 rounded-sm bg-white font-normal sm:flex-none"
                   onClick={handleClear}
                   disabled={!isAttemptActive}
                 >
@@ -2134,10 +2134,10 @@ export default function TakeExam({
                 </Button>
               </div>
 
-              <div className="flex items-center gap-2 sm:justify-end">
+              <div className="contents sm:flex sm:items-center sm:gap-2 sm:justify-end">
                 <Button
                   size="lg"
-                  className="rounded-sm bg-[#147db2] px-8 text-white hover:bg-[#106a98]"
+                  className="flex-1 rounded-sm bg-[#147db2] px-8 text-white hover:bg-[#106a98] sm:flex-none"
                   onClick={() => {
                     // Save in the background; don't make the student wait on the network.
                     void handleManualSave();
@@ -2155,7 +2155,7 @@ export default function TakeExam({
           {/* ── Right panel: candidate, legend, palette ── */}
           <aside
             className={cn(
-              "flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l border-slate-300 bg-white lg:overflow-y-auto",
+              "flex min-h-0 shrink-0 flex-col border-t lg:shrink lg:border-t-0 lg:border-l border-slate-300 bg-white lg:overflow-y-auto",
               paletteHidden && "lg:hidden",
             )}
           >
@@ -2303,7 +2303,7 @@ export default function TakeExam({
               Choose a Question
             </div>
             <div
-              className="flex-1 min-h-[120px] overflow-y-auto overscroll-contain bg-[#e5f6fd] p-3"
+              className="flex-1 min-h-[120px] overflow-y-auto lg:overscroll-contain bg-[#e5f6fd] p-3"
               aria-label="Question navigation"
             >
               <div className="grid grid-cols-4 gap-2.5 justify-items-center">

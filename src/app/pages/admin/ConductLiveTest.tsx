@@ -1401,13 +1401,13 @@ export default function ConductLiveTest() {
                             </div>
                           </div>
 
-                          <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
                             <Button
                               onClick={() => {
                                 setSelectedSessionId(s.id);
                                 setViewingSessionMode("detail");
                               }}
-                              className="flex-1 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold h-9 text-xs shadow-xs flex items-center justify-center gap-1.5"
+                              className="flex-auto bg-indigo-600 hover:bg-indigo-700 text-white font-semibold h-9 text-xs shadow-xs flex items-center justify-center gap-1.5"
                             >
                               <Video className="h-4 w-4 text-emerald-300" />
                               <Eye className="h-4 w-4" />
@@ -1420,7 +1420,7 @@ export default function ConductLiveTest() {
                               size="sm"
                               onClick={() => void handleEndSession(s.id)}
                               disabled={closingSessionId === s.id}
-                              className="w-full sm:w-auto h-9 px-3 border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:text-rose-800 hover:border-rose-300 font-bold text-xs shrink-0 flex items-center justify-center gap-1"
+                              className="grow h-9 px-3 border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:text-rose-800 hover:border-rose-300 font-bold text-xs shrink-0 flex items-center justify-center gap-1"
                               title="Close and end this live test session"
                             >
                               {closingSessionId === s.id ? (
