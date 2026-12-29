@@ -88,6 +88,8 @@ function StudentCallInner({
   const {
     partyTracks,
     connectError,
+    deviceError,
+    dismissDeviceError,
     reconnect,
     isConnected,
     isReconnecting,
@@ -144,6 +146,7 @@ function StudentCallInner({
   );
 
   // Mandatory Student Camera & Microphone Auto-Broadcasting
+  const micAutoStarted = useRef(false);
   useEffect(() => {
     if (isConnected) {
       // "Student Video Option": only force the camera on for Video ON (Mandatory).
@@ -155,11 +158,15 @@ function StudentCallInner({
           console.warn("Student camera auto-broadcast:", e);
         }
       }
-      try {
-        mic.enableSource();
-        mic.startBroadcasting();
-      } catch (e) {
-        console.warn("Student mic auto-broadcast:", e);
+      // Once only, so a reconnect does not unmute a student who muted.
+      if (!micAutoStarted.current) {
+        micAutoStarted.current = true;
+        try {
+          mic.enableSource();
+          mic.startBroadcasting();
+        } catch (e) {
+          console.warn("Student mic auto-broadcast:", e);
+        }
       }
     }
   }, [isConnected, camera, mic, videoMandatory]);
@@ -323,6 +330,20 @@ function StudentCallInner({
     <div className="min-h-screen bg-slate-100 p-3 sm:p-4">
       <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
         <div className="space-y-3">
+          {deviceError && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs sm:text-sm font-semibold text-rose-800 shadow-sm">
+              <span>{deviceError}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="bg-white font-bold text-xs h-7 shrink-0"
+                onClick={dismissDeviceError}
+              >
+                OK
+              </Button>
+            </div>
+          )}
+
           {(!isConnected ||
             isReconnecting ||
             (connectError && wasEverConnected)) && (

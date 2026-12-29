@@ -82,6 +82,9 @@ export interface LiveClassPresence {
   screenshareVideoTrack?: PublishedTrack;
   mutedByHost?: boolean;
   videoDisabledByHost?: boolean;
+  /** Their mic or camera is off (the track is still published, silent or black). */
+  audioMuted?: boolean;
+  videoOff?: boolean;
   kicked?: boolean;
   updatedAt: string;
 }

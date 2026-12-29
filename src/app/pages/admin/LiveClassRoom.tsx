@@ -80,6 +80,8 @@ function LiveClassRoomInner({
   const {
     partyTracks,
     connectError,
+    deviceError,
+    dismissDeviceError,
     reconnect,
     isConnected,
     isReconnecting,
@@ -626,6 +628,20 @@ function LiveClassRoomInner({
     <div className="min-h-screen bg-slate-100 p-3 sm:p-4">
       <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
         <div className="space-y-3">
+          {deviceError && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs sm:text-sm font-semibold text-rose-800 shadow-sm">
+              <span>{deviceError}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="bg-white font-bold text-xs h-7 shrink-0"
+                onClick={dismissDeviceError}
+              >
+                OK
+              </Button>
+            </div>
+          )}
+
           {(!isConnected ||
             isReconnecting ||
             (connectError && wasEverConnected)) && (

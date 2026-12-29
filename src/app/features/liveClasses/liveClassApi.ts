@@ -506,6 +506,9 @@ export async function upsertOwnPresence(params: {
   audioTrack?: PublishedTrack | null;
   videoTrack?: PublishedTrack | null;
   screenshareVideoTrack?: PublishedTrack | null;
+  /** Mic or camera switched off. The track stays published, so this says so. */
+  audioMuted?: boolean;
+  videoOff?: boolean;
 }): Promise<void> {
   await setDoc(
     liveClassPresenceRef(params.classId, params.uid),
@@ -522,6 +525,8 @@ export async function upsertOwnPresence(params: {
       ...(params.screenshareVideoTrack !== undefined
         ? { screenshareVideoTrack: params.screenshareVideoTrack ?? deleteField() }
         : {}),
+      ...(params.audioMuted !== undefined ? { audioMuted: params.audioMuted } : {}),
+      ...(params.videoOff !== undefined ? { videoOff: params.videoOff } : {}),
       updatedAt: new Date().toISOString(),
     } as any,
     { merge: true },

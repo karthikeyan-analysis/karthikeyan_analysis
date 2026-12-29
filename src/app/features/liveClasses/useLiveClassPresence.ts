@@ -68,6 +68,9 @@ export function useLiveClassPresence(params: {
   const [reconnectToken, setReconnectToken] = useState(0);
   const [partyTracks, setPartyTracks] = useState<PartyTracks | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
+  /** Mic or camera trouble. The class connection itself carries on. */
+  const [deviceError, setDeviceError] = useState<string | null>(null);
+  const autoStartedRef = useRef(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const wasEverConnectedRef = useRef(false);
   const [wasEverConnected, setWasEverConnected] = useState(false);
@@ -156,8 +159,10 @@ export function useLiveClassPresence(params: {
     }
   }, [mic, camera]);
 
+  // Only on first join: a reconnect must keep what the user chose.
   useEffect(() => {
-    if (!partyTracks) return;
+    if (!partyTracks || autoStartedRef.current) return;
+    autoStartedRef.current = true;
     try {
       mic.startBroadcasting();
       camera.startBroadcasting();
@@ -190,20 +195,26 @@ export function useLiveClassPresence(params: {
     "new" as RTCPeerConnectionState,
   );
   const isPcConnected = connectionState === "connected";
+  // "disconnected" is usually a blip that heals. Dropping our tracks for it made
+  // everyone else remove our video and fetch it again.
+  const canAdvertise = isPcConnected || connectionState === "disconnected";
 
+  // Mic and camera stay published for as long as we are in the room. Muting does
+  // not unpublish: the library sends a silent or black track instead. Closing a
+  // track renegotiates the session, and closing our last one ended it for good.
   const audioMeta$ = useMemo(
     () =>
-      partyTracks && isMicOn
+      partyTracks
         ? partyTracks.push(mic.broadcastTrack$).pipe(catchError(() => EMPTY))
         : NEVER,
-    [partyTracks, mic, isMicOn],
+    [partyTracks, mic],
   );
   const videoMeta$ = useMemo(
     () =>
-      partyTracks && isCameraOn
+      partyTracks
         ? partyTracks.push(camera.broadcastTrack$).pipe(catchError(() => EMPTY))
         : NEVER,
-    [partyTracks, camera, isCameraOn],
+    [partyTracks, camera],
   );
   const screenMeta$ = useMemo(
     () =>
@@ -313,7 +324,15 @@ export function useLiveClassPresence(params: {
     return () => window.clearTimeout(t);
   }, [partyTracks, isPcConnected, connectError]);
 
-  // Surface mic/camera permission failures instead of silently never connecting.
+  // A device that starts working clears its warning.
+  useEffect(() => {
+    if (isMicOn) setDeviceError(null);
+  }, [isMicOn]);
+  useEffect(() => {
+    if (isCameraOn) setDeviceError(null);
+  }, [isCameraOn]);
+
+  // Surface mic/camera permission failures.
   useEffect(() => {
     if (!partyTracks) return;
     const toMessage = (err: Error) => {
@@ -326,10 +345,10 @@ export function useLiveClassPresence(params: {
       return err.message || "Could not access camera or microphone.";
     };
     const micSub = mic.error$.subscribe((err) =>
-      setConnectError(toMessage(err)),
+      setDeviceError(toMessage(err)),
     );
     const camSub = camera.error$.subscribe((err) =>
-      setConnectError(toMessage(err)),
+      setDeviceError(toMessage(err)),
     );
     const screenSub = screenshare.video.error$.subscribe((err) => {
       if (err.name !== "NotAllowedError") {
@@ -356,11 +375,12 @@ export function useLiveClassPresence(params: {
       role,
       name,
       sessionId: session.sessionId,
-      audioTrack: isMicOn && isPcConnected ? toPublishedTrack(audioMeta) : null,
-      videoTrack:
-        isCameraOn && isPcConnected ? toPublishedTrack(videoMeta) : null,
+      audioTrack: canAdvertise ? toPublishedTrack(audioMeta) : null,
+      videoTrack: canAdvertise ? toPublishedTrack(videoMeta) : null,
+      audioMuted: !isMicOn,
+      videoOff: !isCameraOn,
       screenshareVideoTrack:
-        isScreenOn && isPcConnected ? toPublishedTrack(screenMeta) : null,
+        isScreenOn && canAdvertise ? toPublishedTrack(screenMeta) : null,
     }).catch(console.error);
   }, [
     classId,
@@ -368,7 +388,7 @@ export function useLiveClassPresence(params: {
     role,
     name,
     session?.sessionId,
-    isPcConnected,
+    canAdvertise,
     isMicOn,
     isCameraOn,
     isScreenOn,
@@ -390,12 +410,11 @@ export function useLiveClassPresence(params: {
         role,
         name,
         sessionId: session.sessionId,
-        audioTrack:
-          isMicOn && isPcConnected ? toPublishedTrack(audioMeta) : null,
-        videoTrack:
-          isCameraOn && isPcConnected ? toPublishedTrack(videoMeta) : null,
-        screenshareVideoTrack:
-          isScreenOn && isPcConnected ? toPublishedTrack(screenMeta) : null,
+        audioTrack: toPublishedTrack(audioMeta),
+        videoTrack: toPublishedTrack(videoMeta),
+        audioMuted: !isMicOn,
+        videoOff: !isCameraOn,
+        screenshareVideoTrack: isScreenOn ? toPublishedTrack(screenMeta) : null,
       }).catch((err) => console.warn("[live-class] Heartbeat warning:", err));
     }, 25000);
     return () => window.clearInterval(interval);
@@ -429,6 +448,8 @@ export function useLiveClassPresence(params: {
   return {
     partyTracks,
     connectError,
+    deviceError,
+    dismissDeviceError: () => setDeviceError(null),
     reconnect,
     /** True only when WebRTC PeerConnection is actually connected (not merely session created). */
     isConnected: isPcConnected,

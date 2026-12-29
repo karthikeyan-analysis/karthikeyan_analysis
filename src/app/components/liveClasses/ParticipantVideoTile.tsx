@@ -109,7 +109,7 @@ export default function ParticipantVideoTile({
   const isSharing = isLocal ? !!localScreenTrack : !!presence.screenshareVideoTrack;
   const videoTrack = isLocal
     ? localScreenTrack || localCamTrack
-    : pulledScreen || pulledVideo;
+    : pulledScreen || (presence.videoOff ? null : pulledVideo);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -137,7 +137,7 @@ export default function ParticipantVideoTile({
   }, [audioTrack, isLocal]);
 
   const hasVideo = !!videoTrack;
-  const hasAudio = !!audioTrack;
+  const hasAudio = !!audioTrack && (isLocal || !presence.audioMuted);
 
   return (
     <div
