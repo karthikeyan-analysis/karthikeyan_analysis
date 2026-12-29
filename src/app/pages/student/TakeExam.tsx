@@ -222,6 +222,8 @@ export default function TakeExam({
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number | null>>({});
+  // Picked but not yet saved with "Save & Next".
+  const [draft, setDraft] = useState<{ qid: string; option: number } | null>(null);
   const [markedForReview, setMarkedForReview] = useState<string[]>([]);
   const [visited, setVisited] = useState<Record<string, true>>({});
   const [attemptStartedAtIso, setAttemptStartedAtIso] = useState<string | null>(
@@ -1039,34 +1041,43 @@ export default function TakeExam({
     void endMonitorSession(testId, uid);
   }, [monitoringMode, isAttemptSubmitted, uid, testId]);
 
+  /** The option shown as chosen: the unsaved pick, else the saved answer. */
+  const chosenOption = (qid: string) =>
+    draft?.qid === qid ? draft.option : answers[qid];
+
+  const storeAnswer = (qid: string, option: number | null) => {
+    const next = { ...answers, [qid]: option };
+    setAnswers(next);
+    try {
+      localStorage.setItem(`exam_answers:${testId}:${uid}`, JSON.stringify(next));
+    } catch {}
+    return next;
+  };
+
+  // Choosing an option does not save it: only "Save & Next" or "Mark for
+  // Review & Next" does. Choosing the same option again deselects it.
   const handleSelect = (optionIndex: number) => {
     if (!currentQuestion) return;
     if (!isAttemptActive) return;
-    setAnswers((prev) => {
-      const next = { ...prev, [currentQuestion.id]: optionIndex };
-      try {
-        localStorage.setItem(
-          `exam_answers:${testId}:${uid}`,
-          JSON.stringify(next),
-        );
-      } catch {}
-      return next;
-    });
+    if (chosenOption(currentQuestion.id) === optionIndex) {
+      handleClear();
+      return;
+    }
+    setDraft({ qid: currentQuestion.id, option: optionIndex });
   };
 
   const handleClear = () => {
     if (!currentQuestion) return;
     if (!isAttemptActive) return;
-    setAnswers((prev) => {
-      const next = { ...prev, [currentQuestion.id]: null };
-      try {
-        localStorage.setItem(
-          `exam_answers:${testId}:${uid}`,
-          JSON.stringify(next),
-        );
-      } catch {}
-      return next;
-    });
+    setDraft(null);
+    storeAnswer(currentQuestion.id, null);
+  };
+
+  /** Saves the unsaved pick, if any, and returns the answers as they now are. */
+  const commitDraft = () => {
+    if (!currentQuestion || draft?.qid !== currentQuestion.id) return answers;
+    setDraft(null);
+    return storeAnswer(currentQuestion.id, draft.option);
   };
 
   const toggleMarkForReview = () => {
@@ -1083,19 +1094,22 @@ export default function TakeExam({
   // Switch at once; the image frame shows its own loader if a figure is still
   // on the way (it is normally preloaded already).
   const goToQuestion = (index: number) => {
-    setCurrentIndex(clamp(index, 0, questions.length - 1));
+    const next = clamp(index, 0, questions.length - 1);
+    // Leaving a question without saving it drops the unsaved pick.
+    if (next !== currentIndex) setDraft(null);
+    setCurrentIndex(next);
   };
   const goNext = () => goToQuestion(currentIndex + 1);
   const goPrev = () => goToQuestion(currentIndex - 1);
 
-  const handleManualSave = async () => {
+  const handleManualSave = async (answersToSave = answers) => {
     if (!uid || !testId) return;
     try {
       setSaving(true);
       // 8-second wall-clock timeout: if Firestore hangs on a bad connection, the
       // UI isn't frozen forever — the spinner clears and the student can still navigate.
       await withTimeout(
-        saveAttemptProgress({ testId, uid, answers, markedForReview }),
+        saveAttemptProgress({ testId, uid, answers: answersToSave, markedForReview }),
         8_000,
       );
     } catch (e) {
@@ -1662,7 +1676,7 @@ export default function TakeExam({
                       </div>
                     ) : (
                       <p className="text-sm text-slate-700">
-                        There are no additional instructions for this test.
+                        The instructions are not available in the chosen language.
                       </p>
                     )}
 
@@ -1683,7 +1697,7 @@ export default function TakeExam({
                           setInstructionsChecked(v === true)
                         }
                       />
-                      <span>{CBT_DECLARATION_TEXT}</span>
+                      <span className="whitespace-pre-line">{CBT_DECLARATION_TEXT}</span>
                     </label>
                   </>
                 )}
@@ -2007,7 +2021,7 @@ export default function TakeExam({
                   aria-label="Answer choices"
                 >
                   {currentQuestion?.options?.slice(0, 5).map((opt, idx) => {
-                    const selected = answers[currentQuestion.id] === idx;
+                    const selected = chosenOption(currentQuestion.id) === idx;
                     const correctIndex = correctIndexById.get(
                       currentQuestion.id,
                     );
@@ -2109,6 +2123,7 @@ export default function TakeExam({
                       "border-violet-600 bg-violet-600 text-white hover:bg-violet-700 hover:text-white",
                   )}
                   onClick={() => {
+                    commitDraft();
                     toggleMarkForReview();
                     if (currentIndex < questions.length - 1) goNext();
                   }}
@@ -2139,7 +2154,7 @@ export default function TakeExam({
                   className="flex-1 rounded-sm bg-[#147db2] px-8 text-white hover:bg-[#106a98] sm:flex-none"
                   onClick={() => {
                     // Save in the background; don't make the student wait on the network.
-                    void handleManualSave();
+                    void handleManualSave(commitDraft());
                     if (currentIndex < questions.length - 1) goNext();
                   }}
                   disabled={!isAttemptActive || submitting}
