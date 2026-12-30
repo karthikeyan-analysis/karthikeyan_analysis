@@ -207,6 +207,16 @@ export async function updateLiveClass(id: string, updates: Partial<LiveClass>): 
   await updateDoc(liveClassRef(id), cleanPayload);
 }
 
+export async function activateLiveClass(id: string): Promise<void> {
+  await runTransaction(db, async (transaction) => {
+    const ref = liveClassRef(id);
+    const snap = await transaction.get(ref);
+    if (!snap.exists() || ["active", "ended"].includes(snap.data().status)) return;
+    const now = new Date().toISOString();
+    transaction.update(ref, { status: "active", activeSince: now, updatedAt: now });
+  });
+}
+
 export async function endLiveClass(id: string): Promise<void> {
   await updateDoc(liveClassRef(id), {
     status: "ended",

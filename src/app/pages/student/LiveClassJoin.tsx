@@ -1,3 +1,4 @@
+import { ClassComments, ClassLobby } from "../../components/liveClasses/ClassParticipation";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useObservableAsValue } from "partytracks/react";
@@ -319,6 +320,7 @@ function StudentCallInner({
         partyTracks={partyTracks!}
         isLocal={isLocal}
         mediaReady={isConnected}
+        receiveAudio={p.role !== "student"}
         localVideoTrack$={isLocal ? camera.broadcastTrack$ : undefined}
         localAudioTrack$={isLocal ? mic.broadcastTrack$ : undefined}
         spotlighted={spotlighted}
@@ -327,7 +329,7 @@ function StudentCallInner({
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 p-3 sm:p-4">
+    <div className="min-h-screen bg-slate-950 p-3 sm:p-5">
       <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
         <div className="space-y-3">
           {deviceError && (
@@ -366,11 +368,12 @@ function StudentCallInner({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-sm">
             <div>
-              <p className="font-semibold text-slate-900">{cls.name}</p>
+              <p className="font-semibold text-slate-100">{cls.name}</p>
               <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-xs text-slate-500">{cls.subject}</span>
+                <span className="text-xs text-slate-300">{cls.subject}</span>
+                <span role="status" className="rounded-full bg-slate-800 px-2 py-1 text-xs text-slate-100">{roster.length} in room</span>
                 {isConnected ? (
                   <span className="inline-flex items-center text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 mr-1.5" />
@@ -394,7 +397,7 @@ function StudentCallInner({
                 <Mic className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
                 <span>
                   {videoMandatory
-                    ? "Live Video & Audio Active (Mandatory)"
+                    ? "Camera required ? Mic to host"
                     : "Audio Active · Video is optional"}
                 </span>
               </div>
@@ -491,6 +494,7 @@ function StudentCallInner({
 
         {/* RIGHT SIDEBAR: Ask a Doubt & Student's own video preview below it */}
         <div className="space-y-3">
+          <ClassComments classId={classId} user={{ uid: user!.id, name: user!.name }} />
           <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
             <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800">
               <MessageCircleQuestion className="h-4 w-4 text-indigo-600" />
@@ -705,5 +709,10 @@ export default function LiveClassJoin() {
   }
   if (!cls || cls.status !== "active") return <WaitingForHost cls={cls} />;
 
-  return <StudentCallInner classId={id} cls={cls} />;
+  return (
+    <ClassLobby key={JSON.stringify([id, user.id, cls.activeSince])} classId={id}
+      run={cls.activeSince ?? ""} user={{ uid: user.id, name: user.name }}>
+      <StudentCallInner classId={id} cls={cls} />
+    </ClassLobby>
+  );
 }

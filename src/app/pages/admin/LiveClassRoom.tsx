@@ -1,3 +1,4 @@
+import { ClassComments, ClassJoinRequests } from "../../components/liveClasses/ClassParticipation";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useObservableAsValue } from "partytracks/react";
@@ -25,6 +26,7 @@ import {
   setHostControlFlag,
   setSpotlight,
   stopLiveTest,
+  activateLiveClass,
   subscribeToDoubts,
   subscribeToLiveClass,
   updateLiveClass,
@@ -136,25 +138,10 @@ function LiveClassRoomInner({
   // are not stuck on "Waiting for host" while WebRTC is still negotiating.
   useEffect(() => {
     if (cls.status === "ended" || cls.status === "active") return;
-    void updateLiveClass(classId, {
-      status: "active",
-      activeSince: new Date().toISOString(),
-    }).catch((err) => {
+    void activateLiveClass(classId).catch((err) => {
       console.error("Failed to activate live class", err);
     });
   }, [classId, cls.status]);
-
-  // Keep active if we reconnect after a brief drop while still in the room.
-  useEffect(() => {
-    if (isConnected && cls.status !== "active" && cls.status !== "ended") {
-      void updateLiveClass(classId, {
-        status: "active",
-        activeSince: new Date().toISOString(),
-      }).catch((err) => {
-        console.error("Failed to re-activate live class", err);
-      });
-    }
-  }, [isConnected, cls.status, classId]);
 
   const openTestPicker = async () => {
     const all = await listExamTestsForAdmin();
@@ -538,7 +525,6 @@ function LiveClassRoomInner({
     ? roster.find((p) => p.id === cls.spotlightUid)
     : roster.find((p) => p.id !== uid && !!p.screenshareVideoTrack) || null;
 
-  const displayRoster = roster.length > 0 ? roster : [localPresence];
   const otherRoster = roster.filter((p) => p.id !== uid);
   const isRecording = !!recordingHandle || cls.recordingStatus === "recording";
   const isUploading = cls.recordingStatus === "uploading";
@@ -552,6 +538,7 @@ function LiveClassRoomInner({
         partyTracks={partyTracks}
         isLocal={isLocal}
         mediaReady={isConnected}
+        receiveAudio={(isHost || p.role !== "student")}
         localVideoTrack$={isLocal ? camera.broadcastTrack$ : undefined}
         localAudioTrack$={isLocal ? mic.broadcastTrack$ : undefined}
         spotlighted={spotlighted}
@@ -625,7 +612,7 @@ function LiveClassRoomInner({
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 p-3 sm:p-4">
+    <div className="min-h-screen bg-slate-950 p-3 sm:p-5">
       <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
         <div className="space-y-3">
           {deviceError && (
@@ -664,10 +651,10 @@ function LiveClassRoomInner({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-sm">
             <div>
-              <p className="font-semibold text-slate-900">{cls.name}</p>
-              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500">
+              <p className="font-semibold text-slate-100">{cls.name}</p>
+              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-300">
                 <span>
                   {cls.subject} · {roster.length} in room
                 </span>
@@ -877,20 +864,10 @@ function LiveClassRoomInner({
             </div>
           ) : (
             <div className="space-y-3">
-              {displayRoster.length > 0 ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3">
-                  {displayRoster.map((p) => renderTile(p))}
-                </div>
-              ) : (
-                <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
-                  <VideoIcon className="h-10 w-10 text-indigo-400 mb-2 animate-bounce" />
-                  <p className="font-semibold text-slate-800">
-                    Waiting for participants to join…
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Student video feeds will appear here in the stage grid when
-                    they join.
-                  </p>
+              {renderTile(localPresence)}
+              {otherRoster.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+                  {otherRoster.map((participant) => renderTile(participant))}
                 </div>
               )}
             </div>
@@ -899,6 +876,8 @@ function LiveClassRoomInner({
 
         {/* RIGHT SIDEBAR: Doubts box & Host's own video preview below it */}
         <div className="space-y-3">
+          <ClassJoinRequests classId={classId} run={cls.activeSince ?? ""} />
+          <ClassComments classId={classId} user={{ uid, name }} />
           <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
             <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800">
               <MessageCircleQuestion className="h-4 w-4 text-indigo-600" />

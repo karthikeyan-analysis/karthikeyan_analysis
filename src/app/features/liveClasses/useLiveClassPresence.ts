@@ -440,8 +440,18 @@ export function useLiveClassPresence(params: {
     };
   }, [classId, uid]);
 
-  const [roster, setRoster] = useState<LiveClassPresence[]>([]);
+  const [presenceRows, setRoster] = useState<LiveClassPresence[]>([]);
   useEffect(() => subscribeToPresence(classId, setRoster), [classId]);
+
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const roster = useMemo(
+    () => presenceRows.filter((entry) => Date.parse(entry.updatedAt) > now - 75_000),
+    [presenceRows, now],
+  );
 
   const myPresence = roster.find((p) => p.id === uid) ?? null;
 

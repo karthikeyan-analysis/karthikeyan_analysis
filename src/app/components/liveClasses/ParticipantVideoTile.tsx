@@ -44,6 +44,7 @@ export default function ParticipantVideoTile({
   partyTracks,
   isLocal,
   mediaReady = true,
+  receiveAudio = true,
   localVideoTrack$,
   localAudioTrack$,
   localScreenshareTrack$,
@@ -55,6 +56,7 @@ export default function ParticipantVideoTile({
   isLocal?: boolean;
   /** When false, skip remote SFU pulls (local preview still works). */
   mediaReady?: boolean;
+  receiveAudio?: boolean;
   localVideoTrack$?: Observable<MediaStreamTrack>;
   localAudioTrack$?: Observable<MediaStreamTrack>;
   localScreenshareTrack$?: Observable<MediaStreamTrack>;
@@ -90,8 +92,8 @@ export default function ParticipantVideoTile({
     [canPull, partyTracks, remoteVideoMeta$, presence.name],
   );
   const pulledAudio$ = useMemo(
-    () => (canPull ? pullSafe(partyTracks, remoteAudioMeta$, "audio", presence.name) : NEVER),
-    [canPull, partyTracks, remoteAudioMeta$, presence.name],
+    () => (canPull && receiveAudio ? pullSafe(partyTracks, remoteAudioMeta$, "audio", presence.name) : NEVER),
+    [canPull, receiveAudio, partyTracks, remoteAudioMeta$, presence.name],
   );
 
   const rawLocalScreen = useObservableAsValue(localScreenshareTrack$ ?? NEVER);

@@ -538,10 +538,63 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/liveClasses/$(id)).data;
       }
 
+      function classStaff() {
+        let cls = parentClass();
+        return isSignedIn() && (request.auth.uid in cls.get("hostUids", [])
+          || request.auth.uid in cls.get("coHostUids", []) || mentorCoversClass(cls));
+      }
+
+      function enrolledStudent() {
+        let recordId = get(userPath(request.auth.uid)).data.get("studentRecordId", "");
+        let student = get(/databases/$(database)/documents/students/$(recordId)).data;
+        let cls = parentClass();
+        return recordId != "" && student.status == "active"
+          && student.get("batchIds", [student.get("batchId", "")])
+            .hasAny(cls.get("batchIds", [cls.get("batchId", "")]));
+      }
+
+      function activeRun(run) {
+        return parentClass().status == "active" && run == parentClass().get("activeSince", "");
+      }
+
+      function admittedStudent() {
+        let uid = request.auth.uid;
+        let entry = get(/databases/$(database)/documents/liveClasses/$(id)/joinRequests/$(uid)).data;
+        return enrolledStudent() && entry.status == "admitted" && activeRun(entry.run);
+      }
+
+      match /joinRequests/{uid} {
+        allow read: if isOwner(uid) || classStaff();
+        allow create, update: if isOwner(uid) && enrolledStudent()
+          && request.resource.data.keys().hasOnly(["name", "run", "status"])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 120
+          && request.resource.data.status == "pending" && activeRun(request.resource.data.run)
+          && (resource == null || resource.data.run != request.resource.data.run);
+        allow update: if classStaff() && activeRun(resource.data.run)
+          && resource.data.status == "pending"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+          && request.resource.data.status in ["admitted", "denied"];
+      }
+
+      match /comments/{commentId} {
+        allow read: if classStaff() || (isSignedIn() && admittedStudent());
+        allow create: if isSignedIn() && (classStaff() || admittedStudent())
+          && parentClass().status == "active"
+          && request.resource.data.keys().hasOnly(["uid", "name", "text", "createdAt"])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string && request.resource.data.name.size() <= 120
+          && request.resource.data.text is string && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time;
+      }
+
       match /attendance/{studentRecordId} {
         // Keyed by studentRecordId, not uid — ownership is checked via the studentUid field.
         allow read: if isAdmin() || resource.data.studentUid == request.auth.uid
           || mentorCoversClass(parentClass());
+        allow get: if isSignedIn()
+          && get(userPath(request.auth.uid)).data.get("studentRecordId", "") == studentRecordId
+          && (resource == null || resource.data.studentUid == request.auth.uid);
         allow create: if isSignedIn() && request.resource.data.studentUid == request.auth.uid;
         allow update: if isAdmin() || resource.data.studentUid == request.auth.uid;
         allow delete: if isAdmin();
@@ -557,17 +610,14 @@ service cloud.firestore {
       }
 
       match /presence/{uid} {
-        // Live roster — readable by anyone signed in so participants can see who's in the call.
-        // A participant owns their own doc; a host/co-host may only flip the three
-        // cooperative control flags on someone else's doc, nothing else.
-        allow read: if isSignedIn();
-        allow create, delete: if isOwner(uid);
-        allow update: if isOwner(uid)
-          || (
-            (isAdmin() || mentorCoversClass(parentClass()))
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(["mutedByHost", "videoDisabledByHost", "kicked", "updatedAt"])
-          );
+        allow read: if classStaff() || (isSignedIn() && admittedStudent());
+        allow delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && ((classStaff() && request.resource.data.role in ["host", "co-host"])
+            || (request.resource.data.role == "student" && admittedStudent()));
+        allow update: if classStaff()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["mutedByHost", "videoDisabledByHost", "kicked", "updatedAt"]);
       }
     }
 
@@ -645,8 +695,8 @@ service cloud.firestore {
       }
     }
 
-    match /{document=**} {
-      allow read, write: if isAdmin();
+    match /{root}/{document=**} {
+      allow read, write: if root != "realtimeSessions" && isAdmin();
     }
   }
 }

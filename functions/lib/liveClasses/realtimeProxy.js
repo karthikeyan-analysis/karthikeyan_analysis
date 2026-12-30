@@ -39,6 +39,7 @@ const https_1 = require("firebase-functions/v2/https");
 const v2_1 = require("firebase-functions/v2");
 const params_1 = require("firebase-functions/params");
 const access_1 = require("./access");
+const mediaAuthorization_1 = require("./mediaAuthorization");
 exports.cfRealtimeAppId = (0, params_1.defineSecret)("CF_REALTIME_APP_ID");
 exports.cfRealtimeAppToken = (0, params_1.defineSecret)("CF_REALTIME_APP_TOKEN");
 exports.cfTurnAppId = (0, params_1.defineSecret)("CF_TURN_APP_ID");
@@ -175,6 +176,9 @@ exports.realtimeProxy = (0, https_1.onRequest)({
         const { path, search } = normalizeProxyPath(req.path || "/", req.url || "");
         const method = (req.method || "GET").toUpperCase();
         const classId = String(req.query.classId || "");
+        const db = admin.firestore();
+        let role = "test";
+        let run = "";
         if (!classId) {
             if (!isIceServersPath(path)) {
                 res.status(400).send("classId required");
@@ -182,7 +186,6 @@ exports.realtimeProxy = (0, https_1.onRequest)({
             }
         }
         else {
-            const db = admin.firestore();
             let classSnap = await db.collection("liveClasses").doc(classId).get();
             let isLiveTestSession = false;
             if (!classSnap.exists) {
@@ -226,11 +229,27 @@ exports.realtimeProxy = (0, https_1.onRequest)({
                         .send("You're not assigned as a host or co-host for this class.");
                     return;
                 }
-                if (access.kind === "student" && cls.status !== "active") {
+                role = access.kind;
+                run = cls.activeSince ?? "";
+                if (role === "student" && cls.status !== "active") {
                     res.status(412).send("The host hasn't started this class yet.");
                     return;
                 }
+                if (role === "student") {
+                    const entry = (await classSnap.ref.collection("joinRequests").doc(uid).get()).data();
+                    if (entry?.run !== run || entry.status !== "admitted") {
+                        res.status(403).send("A host must admit you before you can join.");
+                        return;
+                    }
+                }
             }
+        }
+        const bodyBuf = resolveRequestBody(req);
+        const scope = { uid, classId, run, role };
+        const mediaPath = path.slice(CLIENT_PREFIX.length);
+        if (!(await (0, mediaAuthorization_1.authorizeMediaRequest)(db, scope, mediaPath, method, bodyBuf))) {
+            res.status(403).send("This media operation is unavailable for your class role.");
+            return;
         }
         const appId = exports.cfRealtimeAppId.value()?.trim();
         const appToken = exports.cfRealtimeAppToken.value()?.trim();
@@ -253,7 +272,6 @@ exports.realtimeProxy = (0, https_1.onRequest)({
             });
         }
         const { routePartyTracksRequest } = await import("partytracks/server");
-        const bodyBuf = resolveRequestBody(req);
         const headers = new Headers();
         for (const [key, value] of Object.entries(req.headers)) {
             const lower = key.toLowerCase();
@@ -317,6 +335,12 @@ exports.realtimeProxy = (0, https_1.onRequest)({
                 .status(502)
                 .send(`Cloudflare Realtime request failed (${path}): ${errorMessage(upstreamErr)}`);
             return;
+        }
+        if (response.ok && mediaPath === "/sessions/new") {
+            const { sessionId } = await response.clone().json();
+            if (sessionId && /^[a-zA-Z0-9_-]{1,128}$/.test(sessionId)) {
+                await (0, mediaAuthorization_1.mediaSession)(db, sessionId).create(scope);
+            }
         }
         if (response.status >= 400) {
             const errText = await response
