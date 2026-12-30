@@ -40,7 +40,7 @@ import {
   where,
 } from "firebase/firestore";
 import { mentorLoginEmail } from "../features/mentors/mentorApi";
-import { isPortalAccount, signInStudentAccount } from "../features/auth/studentAccount";
+import { isPortalAccount, signInStudentWithServer } from "../features/auth/studentAccount";
 
 export type UserRole = "admin" | "student" | "mentor";
 
@@ -766,6 +766,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     const studentRecordId = studentDocRef.id;
 
+    if (studentRecord.approvalStatus === "rejected") {
+      await signOut(auth);
+      return {
+        success: false,
+        error:
+          "Your enrollment application was rejected. Please contact the administrator.",
+      };
+    }
+
     if (
       studentRecord.approvalStatus === "pending" ||
       studentRecord.status === "pending_approval"
@@ -1003,15 +1012,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   /**
-   * Sign in a student using an admin-generated username + password or email + password.
-   * Performs direct client-side authentication against Firestore (No Cloud Functions required!).
+   * Sign in a student using username/email/studentId + password.
+   * Verified server-side by the `studentPortalLogin` Cloud Function (scrypt hash,
+   * approval status check for pending/rejected/approved, and custom auth token).
    */
   const loginStudentWithUsername = async (
     usernameInput: string,
     passwordInput: string,
   ): Promise<{ success: boolean; error?: string }> => {
     const rawInput = usernameInput.trim();
-    const cleanInput = rawInput.toLowerCase();
     const password = passwordInput.trim();
 
     if (!rawInput || !password) {
@@ -1020,246 +1029,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error: "Please enter both username and password.",
       };
     }
-    // Set only after the early return above, so the flag is always cleared in `finally`.
     isLoggingInRef.current = true;
 
-    // Anonymous session opened only to read enrollmentForms; dropped again
-    // in `finally` unless the login succeeds.
-    let signedInForLookup = false;
-    let loginSucceeded = false;
-
     try {
-      console.log(
-        "[STUDENT_AUTH] Direct client-side student login attempt for input:",
-        cleanInput,
-      );
+      const result = await signInStudentWithServer(rawInput, password);
+      if (!result.success) {
+        return { success: false, error: result.error };
+      }
 
-      // 1. Try finding student doc by portalUsername
-      let studentSnap = await getDocs(
-        query(
-          collection(db, "students"),
-          where("portalUsername", "==", cleanInput),
-        ),
-      );
-
-      // Firestore answers from the (empty) local cache when it cannot reach
-      // the server, which would otherwise surface as "Invalid username".
-      if (studentSnap.metadata.fromCache) {
+      const { user: currentAuthUser, studentRecordId } = result;
+      const studentSnap = await getDoc(doc(db, "students", studentRecordId));
+      if (!studentSnap.exists()) {
+        await signOut(auth);
         return {
           success: false,
-          error:
-            "Could not connect to the server. Please check your internet connection (or try another network / disable VPN or antivirus web-shield) and try again.",
+          error: "Student record not found. Please contact your admin.",
         };
       }
 
-      // 2. If not found by portalUsername, try matching email
-      if (studentSnap.empty) {
-        studentSnap = await getDocs(
-          query(collection(db, "students"), where("email", "==", cleanInput)),
-        );
-      }
-
-      // 3. If not found by email, try matching studentId
-      if (studentSnap.empty) {
-        studentSnap = await getDocs(
-          query(collection(db, "students"), where("studentId", "==", rawInput)),
-        );
-      }
-
-      // 4. Fallback search over all student docs for trimmed email / portalUsername
-      if (studentSnap.empty) {
-        try {
-          const allStudentsSnap = await getDocs(collection(db, "students"));
-          const matchDoc = allStudentsSnap.docs.find((docSnap) => {
-            const data = docSnap.data();
-            const em = String(data.email || "")
-              .trim()
-              .toLowerCase();
-            const pu = String(data.portalUsername || "")
-              .trim()
-              .toLowerCase();
-            const si = String(data.studentId || "").trim();
-            return em === cleanInput || pu === cleanInput || si === rawInput;
-          });
-          if (matchDoc) {
-            studentSnap = { empty: false, docs: [matchDoc] } as any;
-          }
-        } catch (e) {
-          console.warn("[STUDENT_AUTH] Fallback search error:", e);
-        }
-      }
-
-      // Set when the password was verified against an enrollment slip rather
-      // than the student record (candidate re-submitted the form, so the slip
-      // they hold differs from the credentials stored on their student doc).
-      let passwordVerifiedViaEnrollment = false;
-
-      if (studentSnap.empty) {
-        // enrollmentForms is only readable when signed in, so sign in
-        // anonymously for the lookup (signed out again if login fails).
-        try {
-          if (!auth.currentUser) {
-            await signInAnonymously(auth);
-            signedInForLookup = true;
-          }
-          const enrollSnap = await getDocs(
-            query(
-              collection(db, "enrollmentForms"),
-              where("portalUsername", "==", cleanInput),
-            ),
-          );
-          const formDoc = enrollSnap.docs.find(
-            (d) => String(d.data().portalPassword || "").trim() === password,
-          );
-          if (formDoc) {
-            const enrollData = formDoc.data();
-            const formEmail = String(
-              enrollData.personalDetails?.email || enrollData.submittedBy || "",
-            )
-              .trim()
-              .toLowerCase();
-
-            // Approved student with the same email → log into that record.
-            if (formEmail) {
-              let linkedSnap = await getDocs(
-                query(collection(db, "students"), where("email", "==", formEmail)),
-              );
-              if (linkedSnap.empty) {
-                const allStudentsSnap = await getDocs(collection(db, "students"));
-                const matchDoc = allStudentsSnap.docs.find(
-                  (d) =>
-                    String(d.data().email || "").trim().toLowerCase() ===
-                    formEmail,
-                );
-                if (matchDoc) {
-                  linkedSnap = { empty: false, docs: [matchDoc] } as any;
-                }
-              }
-              if (!linkedSnap.empty) {
-                studentSnap = linkedSnap;
-                passwordVerifiedViaEnrollment = true;
-              }
-            }
-
-            if (!passwordVerifiedViaEnrollment) {
-              if (enrollData.approvalStatus === "rejected") {
-                return {
-                  success: false,
-                  error:
-                    "Your enrollment application was not approved. Please contact the administrator.",
-                };
-              }
-              if (enrollData.approvalStatus === "approved") {
-                return {
-                  success: false,
-                  error:
-                    "Your enrollment was approved, but no student account exists for it. Please contact the administrator.",
-                };
-              }
-              return {
-                success: false,
-                error:
-                  "Your enrollment is pending admin approval. Once approved by the administrator, your student account will be activated.",
-              };
-            }
-          }
-        } catch (e) {
-          console.warn(
-            "[STUDENT_AUTH] Error checking enrollment forms for username login:",
-            e,
-          );
-        }
-
-        if (studentSnap.empty) {
-          console.error(
-            "[STUDENT_AUTH] Student record not found for input:",
-            cleanInput,
-          );
-          return { success: false, error: "Invalid username or password." };
-        }
-      }
-
-      const studentDocRef = studentSnap.docs[0];
-      const studentRecordId = studentDocRef.id;
-      const studentData = studentDocRef.data() as {
+      const studentData = studentSnap.data() as {
         name?: string;
         email?: string;
         studentId?: string;
-        portalUsername?: string;
-        portalPassword?: string;
-        status?: string;
-        approvalStatus?: string;
         batchId?: string;
         batchIds?: string[];
         photoURL?: string;
       };
-
-      console.log(
-        "[STUDENT_AUTH] Matched student doc ID:",
-        studentRecordId,
-        "Name:",
-        studentData.name,
-      );
-
-      if (
-        studentData.approvalStatus === "pending" ||
-        studentData.status === "pending_approval"
-      ) {
-        return {
-          success: false,
-          error:
-            "Your enrollment is pending admin approval. Once approved by the administrator, your student account will be activated.",
-        };
-      }
-
-      if (studentData.status === "inactive") {
-        return {
-          success: false,
-          error: "Your account is inactive. Contact your admin.",
-        };
-      }
-
-      const storedPassword = String(studentData.portalPassword || "").trim();
-      if (
-        !passwordVerifiedViaEnrollment &&
-        (!storedPassword || storedPassword !== password)
-      ) {
-        console.error(
-          "[STUDENT_AUTH] Password mismatch for student:",
-          studentRecordId,
-        );
-        return { success: false, error: "Invalid username or password." };
-      }
-
-      // Password verified! Authenticate with Firebase Auth (or sign in anonymously).
-      // Only reuse the current session if it is this student's own anonymous uid
-      // (or the one opened above for the lookup). Reusing anyone else's session —
-      // a Google student, an admin, or another student on a shared laptop —
-      // would overwrite their users/{uid} profile and share their exam attempts.
-      let currentAuthUser =
-        auth.currentUser?.uid === `portal_${studentRecordId}`
-          ? auth.currentUser
-          : await signInStudentAccount(studentRecordId, rawInput, password);
-      if (!currentAuthUser) currentAuthUser = auth.currentUser;
-      if (currentAuthUser && !signedInForLookup && currentAuthUser.uid !== `portal_${studentRecordId}`) {
-        let ownSession = false;
-        if (currentAuthUser.isAnonymous) {
-          try {
-            const existing = await getDoc(doc(db, "users", currentAuthUser.uid));
-            ownSession = existing.data()?.studentRecordId === studentRecordId;
-          } catch {
-            ownSession = false;
-          }
-        }
-        if (!ownSession) {
-          await signOut(auth);
-          currentAuthUser = null;
-        }
-      }
-      if (!currentAuthUser) {
-        const cred = await signInAnonymously(auth);
-        currentAuthUser = cred.user;
-      }
 
       const signedInEmail = (studentData.email || "").trim().toLowerCase();
       const batchIds = normalizeStudentBatchIds(studentData);
@@ -1279,7 +1074,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? studentData.photoURL.trim()
           : undefined;
 
-      // Write user profile to users/{uid}
       await setDoc(
         doc(db, "users", currentAuthUser.uid),
         {
@@ -1313,27 +1107,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isGuestExamParticipant: false,
       };
 
-      console.log(
-        "[STUDENT_AUTH] Client-side username login SUCCESS! Logged in as:",
-        studentUser.name,
-      );
       setUser(studentUser);
-      loginSucceeded = true;
       return { success: true };
     } catch (error: any) {
-      console.error("[STUDENT_AUTH] Direct username login error:", error);
+      console.error("[STUDENT_AUTH] Server username login error:", error);
       return {
         success: false,
         error: error?.message || "Login failed. Please try again.",
       };
     } finally {
-      if (
-        signedInForLookup &&
-        !loginSucceeded &&
-        auth.currentUser?.isAnonymous
-      ) {
-        await signOut(auth).catch(() => {});
-      }
       isLoggingInRef.current = false;
     }
   };

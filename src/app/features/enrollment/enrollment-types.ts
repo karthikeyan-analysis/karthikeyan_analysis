@@ -1,19 +1,41 @@
 import { Timestamp } from "firebase/firestore";
 
 // ─────────────────────────────────────────────────────────────
+// PDF SPECIFICATION CONSTANTS
+// ─────────────────────────────────────────────────────────────
+export const PDF_WORK_STATUS_OPTIONS = [
+  "Government Employee",
+  "Private Employee",
+  "Homemaker",
+  "Full Time Aspirant",
+] as const;
+
+export const PDF_DECLARATION_TERMS: string[] = [
+  "I confirm that all information provided in this application is accurate.",
+  "I understand that fees once paid are non-refundable.",
+  "I agree to attend all live classes according to the prescribed schedule.",
+  "I understand that if I miss a live CBT test, no second chance or PDF question paper will be provided.",
+  "I agree not to share study materials, notes, books or worksheets externally.",
+  "I agree to follow all institute rules, regulations and instructions.",
+];
+
+export const PDF_FINAL_DECLARATION_TEXT =
+  "I have read and accepted all the mentioned Terms and Conditions. I am joining this batch with my full commitment and dedication.";
+
+// ─────────────────────────────────────────────────────────────
 // BATCH ENROLLMENT CONFIGURATION (Admin / Editable Box)
 // ─────────────────────────────────────────────────────────────
 export interface BatchEnrollmentConfig {
   batchId: string;
-  courseName: string; // Online Live Crash Course Name (e.g. "TNPSC COMBINED STATISTICAL SERVICES EXAMINATION - ONLINE LIVE CRASH COURSE")
-  startingDate: string; // Dynamic / Editable starting date
-  batchStartDate?: string; // Explicit Batch Start Date
-  batchEndDate?: string; // Explicit Batch End Date
-  duration: string; // Dynamic / Editable duration (e.g. "60 Days / 120 Hours")
-  note?: string; // Optional admin banner notes/instructions for students
-  declarationTerms?: string[]; // Dynamic / Editable Declaration & Terms points
-  declarationText?: string; // Raw text of declaration terms
-  isOpen: boolean; // Whether enrollment is currently open
+  courseName: string; // Online Live Crash Course Name
+  startingDate: string;
+  batchStartDate?: string;
+  batchEndDate?: string;
+  duration: string;
+  note?: string;
+  declarationTerms?: string[];
+  declarationText?: string;
+  isOpen: boolean;
   updatedAt?: Timestamp | Date | string;
 }
 
@@ -22,69 +44,84 @@ export interface BatchEnrollmentConfig {
 // ─────────────────────────────────────────────────────────────
 export interface ScheduledEnrollmentForm {
   id: string;
-  formTitle: string; // Display title, e.g. "Crash Course October Batch Enrollment"
-  batchId: string; // Target Batch ID
+  formTitle: string;
+  batchId: string;
   batchName?: string;
-  courseName: string; // Online Live Crash Course Name
-  startingDate: string; // Starting date
-  batchStartDate?: string; // Explicit Batch Start Date
-  batchEndDate?: string; // Explicit Batch End Date
-  duration: string; // Duration e.g. "60 Days / 120 Hours"
-  note?: string; // Banner note / instructions
-  declarationTerms?: string[]; // Dynamic / Editable Declaration & Terms points
-  declarationText?: string; // Raw text of declaration terms
-  scheduleStart?: string; // Optional ISO string for scheduled start
-  scheduleEnd?: string; // Optional ISO string for deadline / expiry
+  courseName: string;
+  startingDate: string;
+  batchStartDate?: string;
+  batchEndDate?: string;
+  duration: string;
+  note?: string;
+  declarationTerms?: string[];
+  declarationText?: string;
+  scheduleStart?: string;
+  scheduleEnd?: string;
   status: "active" | "scheduled" | "closed";
-  isOpen: boolean; // Manual master toggle
+  isOpen: boolean;
   createdAt: Timestamp | Date | any;
   updatedAt?: Timestamp | Date | any;
 }
 
 // ─────────────────────────────────────────────────────────────
-// SECTION A: PERSONAL & CONTACT DETAILS
+// SECTION 01: PERSONAL INFORMATION
 // ─────────────────────────────────────────────────────────────
 export interface PersonalDetails {
-  gender: "male" | "female" | "other" | string;
-  candidateName: string; // Auto CAPITAL LETTERS live
-  initials: string; // Auto CAPITAL LETTERS live
-  studentName: string; // Full composite: `${candidateName} ${initials}`.trim()
-  fatherName: string; // Forced CAPITAL LETTERS live
-  email: string; // Standard font (normal case, no forced capitalization)
+  gender: "Male" | "Female" | "Other" | "male" | "female" | "other" | string;
+  candidateName: string;
+  initials: string;
+  studentName: string;
+  fatherName: string;
+  email: string;
   mobileNo: string;
   whatsappNo: string;
-  isWhatsappSameAsMobile?: boolean; // Checkbox to auto-sync mobile to whatsapp
-  caste?: string; // Deprecated & removed from UI
+  dateOfBirth?: string;
+  isWhatsappSameAsMobile?: boolean;
+  caste?: string;
   telegramNo?: string;
   photoURL?: string;
   signatureURL?: string;
 }
 
 // ─────────────────────────────────────────────────────────────
-// SECTION B: ADDRESS BREAKDOWN DETAILS
+// RESIDENTIAL ADDRESS
 // ─────────────────────────────────────────────────────────────
 export interface AddressDetails {
   doorNo: string;
   streetName: string;
   streetNagar?: string; // backward compat alias
-  taluk: string;
+  city?: string; // PDF field
+  taluk: string; // legacy compat alias
   district: string;
   pincode: string;
   state?: string;
 }
 
 // ─────────────────────────────────────────────────────────────
-// SECTION C: EDUCATIONAL QUALIFICATIONS (Dynamic Table)
+// SECTION 02: EDUCATIONAL INFORMATION
 // ─────────────────────────────────────────────────────────────
 export type AllowedDegree = "BSc" | "BA" | "MSc" | "MA" | "MPhil" | "PhD";
 
+export interface QualificationBlock {
+  degree: string;
+  passingYear: string;
+  percentage: string;
+}
+
+export interface QualificationBlocks {
+  ug: QualificationBlock;
+  pg: QualificationBlock;
+  bEd: QualificationBlock;
+  mPhilPhd: QualificationBlock;
+}
+
 export interface EducationRecord {
-  degree: AllowedDegree | string; // Hierarchical order: BSc/BA first -> MSc/MA -> MPhil/PhD
+  degree: AllowedDegree | string;
   major: "Mathematics" | "Statistics" | "Economics" | "Other" | string;
-  otherMajor?: string; // Visible when major === "Other"
-  percentage: string; // Normal text/numeric input
-  pstm: "Yes" | "No" | string; // Whether PSTM is applicable (Tamil Medium)
-  passingYear?: string; // Year of Passing e.g. "2024"
+  otherMajor?: string;
+  percentage: string;
+  pstm: "Yes" | "No" | string;
+  passingYear?: string;
   // Legacy / export compatibility aliases:
   tier?: "UG" | "PG" | "Other" | string;
   majorStream?: "Maths" | "Statistics" | "Economics" | string;
@@ -94,54 +131,86 @@ export interface EducationRecord {
 
 export interface EducationalDetails {
   records: EducationRecord[];
+  qualifications?: QualificationBlocks;
 }
 
 // ─────────────────────────────────────────────────────────────
-// SECTION D: DEMOGRAPHIC & BACKGROUND DETAILS
+// EMPLOYMENT / WORK STATUS (AND LEGACY DEMOGRAPHICS)
 // ─────────────────────────────────────────────────────────────
 export type WorkStatusOption =
   | "Government Employee"
   | "Private Employee"
+  | "Homemaker"
+  | "Full Time Aspirant"
   | "Full-time Aspirant"
   | "Home Maker"
   | string;
 
 export interface DemographicDetails {
-  dateOfBirth: string; // Date picker format: YYYY-MM-DD
+  dateOfBirth: string; // YYYY-MM-DD
   maritalStatus: "Married" | "Unmarried" | string;
   workStatus: WorkStatusOption;
-  departmentName?: string; // Conditional sub-field when workStatus === "Government Employee"
+  departmentName?: string; // Conditional when Government Employee
+  postName?: string; // Conditional when Government Employee
   previousTnpscExperience: "First Attempt" | "Already Appeared" | string;
-  // Legacy compatibility:
   natureOfWork?: string;
 }
 
-// Legacy alias for OtherDetails:
 export type OtherDetails = DemographicDetails;
 
 // ─────────────────────────────────────────────────────────────
-// SECTION E: BATCH & PAYMENT DETAILS
+// SECTION 03: COURSE & BATCH SELECTION (AND PAYMENT DETAILS)
 // ─────────────────────────────────────────────────────────────
 export interface BatchDetails {
   batchName: string;
   courseName?: string;
+  batchStartDate?: string;
+  batchEndDate?: string;
   batchDurationStart?: string;
   batchDurationEnd?: string;
-  dateOfPayment?: string; // Date of payment (type or select date)
+  dateOfPayment?: string;
   modeOfTransaction?:
     | "UPI"
     | "Online Payment"
     | "Credit Card"
     | "Debit Card"
     | string;
-  transactionId?: string; // Optional UTR / reference id
+  transactionId?: string;
+  formerStudent?: "yes" | "no" | "";
+  dateOfAdmission?: string; // YYYY-MM-DD
+  feeStatus?: "full" | "half" | "";
+  balanceDueDate?: string; // YYYY-MM-DD, only when feeStatus === "half"
+}
+
+/** Days a student who paid half the fee has to pay the rest. */
+export const BALANCE_FEE_DAYS = 28;
+
+export const FEE_STATUS_LABEL: Record<string, string> = {
+  full: "Full Fees Paid",
+  half: "Half Fees Paid",
+};
+
+/** Balance deadline for an admission date (UTC math, no timezone drift). */
+export function balanceDueDateFor(dateOfAdmission?: string, feeStatus?: string): string {
+  const [y, m, d] = (dateOfAdmission || "").split("-").map(Number);
+  if (feeStatus !== "half" || !y || !m || !d) return "";
+  return new Date(Date.UTC(y, m - 1, d + BALANCE_FEE_DAYS)).toISOString().slice(0, 10);
+}
+
+/** "2027-01-12" → "12 January 2027" (UTC, no timezone drift). */
+export function longDate(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 // ─────────────────────────────────────────────────────────────
-// SECTION F: DECLARATION & TERMS
+// SECTION 06: DECLARATION & CONFIRMATION
 // ─────────────────────────────────────────────────────────────
 export interface TermsAndConditions {
-  agreedAllTerms: boolean; // Final checkbox: "I Agree to the above Declaration & Terms and Conditions."
+  agreedAllTerms: boolean;
   term1?: boolean;
   term2?: boolean;
   term3?: boolean;
@@ -166,25 +235,30 @@ export interface EnrollmentForm {
   approvedAt?: string;
   approvedBy?: string;
   rejectionReason?: string;
-  submittedBy: string; // Candidate email
+  submittedBy: string;
   submittedAt?: Timestamp | Date | any;
+  submittedAtIso?: string;
   batchId: string;
   batchName?: string;
   courseName?: string;
   scheduledFormId?: string;
   scheduledFormTitle?: string;
+  formVersion?: string;
+  inviteToken?: string;
 
-  // Generated Login Credentials
-  portalUsername: string; // e.g. "KA-2026-XXXX"
-  portalPassword: string; // e.g. "Pass@4921"
-  studentId?: string; // Unique student identifier e.g. "STU-XXXX"
+  // Generated Login Credentials (new records store portalPasswordHash only)
+  portalUsername: string;
+  portalPassword?: string; // Legacy only — never stored on new records
+  portalPasswordHash?: string;
+  studentId?: string;
+  studentDocId?: string;
 
   // Form Sections
   personalDetails: PersonalDetails;
   addressDetails: AddressDetails;
   educationalDetails: EducationalDetails;
   demographicDetails: DemographicDetails;
-  otherDetails: DemographicDetails; // alias for export/pdf
+  otherDetails: DemographicDetails;
   batchDetails: BatchDetails;
   termsAndConditions: TermsAndConditions;
   declarationTerms?: string[];
@@ -204,6 +278,8 @@ export interface EnrollmentFormDTO {
   courseName?: string;
   scheduledFormId?: string;
   scheduledFormTitle?: string;
+  inviteToken?: string;
+  preferredUsername?: string;
   personalDetails: PersonalDetails;
   addressDetails: AddressDetails;
   educationalDetails: EducationalDetails;
@@ -222,12 +298,20 @@ export interface ShareableFormLink {
   id: string;
   formId: string;
   batchId: string;
+  batchName?: string;
+  scheduledFormId?: string;
+  label?: string;
   token: string;
+  oneTime?: boolean;
+  used?: boolean;
+  usedByFormId?: string;
   createdAt: Timestamp | Date;
+  createdAtMs?: number;
   expiresAt?: Timestamp | Date;
+  expiresAtMs?: number;
   clickCount: number;
   lastClickedAt?: Timestamp | Date;
-  status: "active" | "expired" | "revoked";
+  status: "active" | "used" | "expired" | "revoked";
 }
 
 // ─────────────────────────────────────────────────────────────

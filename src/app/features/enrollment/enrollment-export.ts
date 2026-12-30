@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import type { EnrollmentForm } from "./enrollment-types";
+import { FEE_STATUS_LABEL, type EnrollmentForm } from "./enrollment-types";
 import { formatDegreeName } from "./enrollment-form-components";
 import { Timestamp } from "firebase/firestore";
 
@@ -42,12 +42,25 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
     "Door No": form.addressDetails.doorNo,
     "Street/Nagar":
       form.addressDetails.streetName || form.addressDetails.streetNagar,
+    City: form.addressDetails.city || form.addressDetails.taluk || "",
     Taluk: form.addressDetails.taluk || "",
     District: form.addressDetails.district,
     State: form.addressDetails.state || "Tamil Nadu",
     Pincode: form.addressDetails.pincode,
 
-    // Educational Details (comma-separated with PSTM and Passing Year)
+    // Educational Details (PDF 4-block + legacy summary)
+    "UG Degree": form.educationalDetails?.qualifications?.ug?.degree || "",
+    "UG Passing Year": form.educationalDetails?.qualifications?.ug?.passingYear || "",
+    "UG Percentage": form.educationalDetails?.qualifications?.ug?.percentage || "",
+    "PG Degree": form.educationalDetails?.qualifications?.pg?.degree || "",
+    "PG Passing Year": form.educationalDetails?.qualifications?.pg?.passingYear || "",
+    "PG Percentage": form.educationalDetails?.qualifications?.pg?.percentage || "",
+    "B.Ed": form.educationalDetails?.qualifications?.bEd?.degree || "",
+    "B.Ed Passing Year": form.educationalDetails?.qualifications?.bEd?.passingYear || "",
+    "B.Ed Percentage": form.educationalDetails?.qualifications?.bEd?.percentage || "",
+    "M.Phil / Ph.D": form.educationalDetails?.qualifications?.mPhilPhd?.degree || "",
+    "M.Phil / Ph.D Passing Year": form.educationalDetails?.qualifications?.mPhilPhd?.passingYear || "",
+    "M.Phil / Ph.D Percentage": form.educationalDetails?.qualifications?.mPhilPhd?.percentage || "",
     Education: (form.educationalDetails?.records || [])
       .map(
         (r) =>
@@ -64,15 +77,21 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
       form.demographicDetails?.workStatus ||
       form.otherDetails?.workStatus ||
       "—",
+    "Post Name": form.demographicDetails?.postName || "",
     "Department Name":
       form.demographicDetails?.departmentName ||
       form.otherDetails?.natureOfWork ||
       "",
     "TNPSC Experience": form.demographicDetails?.previousTnpscExperience || "—",
 
-    // Portal Credentials & Status
+    // Portal Credentials & Status (never export plaintext passwords)
+    "Student ID": form.studentId || "",
     "Portal Username": form.portalUsername || "",
-    "Portal Password": form.portalPassword || "",
+    "Password Status": form.portalPasswordHash
+      ? "Hashed (hidden)"
+      : form.portalPassword
+        ? "Legacy (reset required)"
+        : "Not set",
     "Approval Status":
       form.approvalStatus ||
       (form.status === "approved" ? "approved" : "pending"),
@@ -80,6 +99,10 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
     // Batch & Payment Details
     "Batch Name": form.batchDetails?.batchName || form.batchName || "",
     "Course Name": form.courseName || form.batchDetails?.courseName || "",
+    "Former Student": form.batchDetails?.formerStudent || "",
+    "Date of Admission": form.batchDetails?.dateOfAdmission || "",
+    "Fee Status": FEE_STATUS_LABEL[form.batchDetails?.feeStatus || ""] || "",
+    "Balance Due Date": form.batchDetails?.balanceDueDate || "",
     "Date of Payment": form.batchDetails?.dateOfPayment || "",
     "Mode of Transaction": form.batchDetails?.modeOfTransaction || "",
     "Transaction ID": form.batchDetails?.transactionId || "",

@@ -71,6 +71,7 @@ import {
   rejectStudentEnrollment,
   deleteEnrollmentForm,
   getDirectBatchEnrollmentUrl,
+  createEnrollmentInvite,
   createScheduledEnrollmentForm,
   updateScheduledEnrollmentForm,
   deleteScheduledEnrollmentForm,
@@ -142,6 +143,32 @@ export default function EnrollmentManagement() {
   // Link Copy states
   const [copiedDirectLink, setCopiedDirectLink] = useState(false);
   const [copiedFormId, setCopiedFormId] = useState<string | null>(null);
+  const [inviteBatchId, setInviteBatchId] = useState<string>("");
+  const [inviteCreating, setInviteCreating] = useState(false);
+  const [generatedInvite, setGeneratedInvite] = useState<{
+    url: string;
+    expiresAtMs: number;
+  } | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  const handleGenerateOneTimeInvite = async () => {
+    const target =
+      inviteBatchId || (selectedBatch !== "all" ? selectedBatch : batches[0]?.id || "");
+    if (!target) {
+      alert("Please select a batch first.");
+      return;
+    }
+    setInviteCreating(true);
+    try {
+      const res = await createEnrollmentInvite({ batchId: target });
+      setGeneratedInvite({ url: res.url, expiresAtMs: res.expiresAtMs });
+      setCopiedInvite(false);
+    } catch (err: any) {
+      alert(err?.message || "Failed to generate one-time link.");
+    } finally {
+      setInviteCreating(false);
+    }
+  };
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
@@ -738,6 +765,71 @@ export default function EnrollmentManagement() {
         </CardContent>
       </Card>
 
+      {/* ONE-TIME 10-MINUTE PER-STUDENT APPLICATION LINK */}
+      <Card className="border-emerald-200 bg-emerald-50/40 shadow-sm">
+        <CardContent className="p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-emerald-700" />
+                One-Time Student Application Link (Expires in 10 Minutes)
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Generate a unique, single-use link for one student. It expires 10 minutes after creation and cannot be submitted twice.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <select
+                className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800"
+                value={
+                  inviteBatchId ||
+                  (selectedBatch !== "all" ? selectedBatch : batches[0]?.id || "")
+                }
+                onChange={(e) => setInviteBatchId(e.target.value)}
+              >
+                {batches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                onClick={handleGenerateOneTimeInvite}
+                disabled={inviteCreating || batches.length === 0}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs gap-1.5"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                {inviteCreating ? "Generating..." : "Generate 10-Min Link"}
+              </Button>
+            </div>
+          </div>
+          {generatedInvite && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-white border border-emerald-200 rounded-lg p-3">
+              <code className="text-xs text-slate-800 break-all flex-1 font-mono">
+                {generatedInvite.url}
+              </code>
+              <span className="text-[11px] font-semibold text-amber-700 whitespace-nowrap">
+                Expires {new Date(generatedInvite.expiresAtMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(generatedInvite.url).catch(() => {});
+                  setCopiedInvite(true);
+                  setTimeout(() => setCopiedInvite(false), 2000);
+                }}
+                className="text-xs h-8 gap-1"
+              >
+                {copiedInvite ? <CheckCheck className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedInvite ? "Copied" : "Copy"}
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* SECTION 1: SCHEDULED ENROLLMENT FORMS LIST */}
       <Card className="border-slate-200 shadow-sm overflow-hidden">
         <CardHeader className="bg-gradient-to-r from-indigo-50 via-purple-50 to-white border-b border-indigo-100 py-4 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1301,30 +1393,33 @@ export default function EnrollmentManagement() {
 
                                 <TableCell>
                                   <div className="text-xs space-y-1">
-                                    {ed?.records?.map((r, i) => (
-                                      <div
-                                        key={i}
-                                        className="text-slate-700 font-medium"
-                                      >
-                                        <span className="font-bold text-indigo-700">
-                                          {formatDegreeName(r.degree || r.tier)}
-                                        </span>{" "}
-                                        (
-                                        {r.major === "Other"
+                                    {ed?.records?.map((r, i) => {
+                                      const majorLabel =
+                                        r.major === "Other"
                                           ? r.otherMajor
-                                          : r.major || r.majorStream}
-                                        : {r.percentage || r.percentageOfMarks}
-                                        %)
-                                        {r.pstm === "Yes" && (
-                                          <Badge
-                                            variant="outline"
-                                            className="ml-1 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200"
-                                          >
-                                            PSTM
-                                          </Badge>
-                                        )}
-                                      </div>
-                                    ))}
+                                          : r.major || r.majorStream;
+                                      const pct = r.percentage || r.percentageOfMarks;
+                                      return (
+                                        <div
+                                          key={i}
+                                          className="text-slate-700 font-medium"
+                                        >
+                                          <span className="font-bold text-indigo-700">
+                                            {formatDegreeName(r.degree || r.tier)}
+                                          </span>{" "}
+                                          ({majorLabel ? `${majorLabel}: ` : ""}
+                                          {pct}%)
+                                          {r.pstm === "Yes" && (
+                                            <Badge
+                                              variant="outline"
+                                              className="ml-1 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200"
+                                            >
+                                              PSTM
+                                            </Badge>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 </TableCell>
 
@@ -1332,6 +1427,11 @@ export default function EnrollmentManagement() {
                                   <div className="text-xs font-medium text-slate-800">
                                     {d?.workStatus || "—"}
                                   </div>
+                                  {d?.postName && (
+                                    <div className="text-[11px] text-indigo-700 font-medium">
+                                      Post: {d.postName}
+                                    </div>
+                                  )}
                                   {d?.departmentName && (
                                     <div className="text-[11px] text-indigo-700 font-medium">
                                       Dept: {d.departmentName}
@@ -1356,8 +1456,12 @@ export default function EnrollmentManagement() {
                                       <span className="text-slate-400 text-[10px]">
                                         Pass:
                                       </span>{" "}
-                                      <span className="font-semibold text-slate-900">
-                                        {form.portalPassword}
+                                      <span className="text-[11px] font-medium text-slate-500">
+                                        {form.portalPasswordHash
+                                          ? "Hidden (hashed)"
+                                          : form.portalPassword
+                                            ? "Legacy (reset)"
+                                            : "—"}
                                       </span>
                                     </div>
                                   </div>

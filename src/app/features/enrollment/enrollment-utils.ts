@@ -12,7 +12,8 @@ import {
   getDoc,
   onSnapshot,
 } from "firebase/firestore";
-import { db } from "../../../config/firebase";
+import { httpsCallable } from "firebase/functions";
+import { db, functions } from "../../../config/firebase";
 import type {
   BatchEnrollmentConfig,
   EnrollmentForm,
@@ -307,202 +308,9 @@ export function generatePortalCredentials(
 // ENROLLMENT FORM OPERATIONS
 // ─────────────────────────────────────────────────────────────
 
-/**
- * Submit a new batch enrollment (student side)
- * Automatically generates login credentials and sets approvalStatus to "pending".
- */
-export async function submitBatchEnrollment(data: EnrollmentFormDTO): Promise<{
-  formId: string;
-  username: string;
-  password: string;
-  studentId: string;
-}> {
-  const now = Timestamp.now();
-  const { username, password, studentId } = generatePortalCredentials(
-    data.personalDetails.candidateName || data.personalDetails.studentName,
-    data.personalDetails.initials || "",
-  );
-
-  const candidateEmail = (data.personalDetails.email || "")
-    .trim()
-    .toLowerCase();
-  const fullName =
-    `${(data.personalDetails.candidateName || "").trim()} ${(data.personalDetails.initials || "").trim()}`.trim() ||
-    data.personalDetails.studentName;
-
-  const formPayload: Omit<EnrollmentForm, "id"> = {
-    batchId: data.batchId,
-    batchName: data.batchName || "",
-    courseName: data.courseName || "",
-    scheduledFormId: data.scheduledFormId || "",
-    scheduledFormTitle: data.scheduledFormTitle || "",
-    status: "submitted",
-    approvalStatus: "pending",
-    submittedBy: candidateEmail,
-    portalUsername: username,
-    portalPassword: password,
-    studentId,
-    personalDetails: {
-      ...data.personalDetails,
-      studentName: fullName,
-      email: candidateEmail,
-    },
-    addressDetails: {
-      ...data.addressDetails,
-      streetNagar:
-        data.addressDetails.streetName || data.addressDetails.streetNagar || "",
-    },
-    educationalDetails: data.educationalDetails,
-    demographicDetails: data.demographicDetails,
-    otherDetails: data.demographicDetails, // backward compat
-    batchDetails: data.batchDetails || {
-      batchName: data.batchName || "",
-      courseName: data.courseName || "",
-    },
-    termsAndConditions: data.termsAndConditions,
-    declarationTerms: data.declarationTerms || [],
-    declarationText: data.declarationText || "",
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  const docRef = await addDoc(
-    collection(db, ENROLLMENT_FORMS_COLLECTION),
-    formPayload,
-  );
-
-  return {
-    formId: docRef.id,
-    username,
-    password,
-    studentId,
-  };
-}
-
-/**
- * Approve a student's enrollment form.
- * Creates / activates their official student record in the "students" collection,
- * sets approvalStatus = "approved", status = "active", links the batch,
- * and updates batch student count.
- */
-export async function approveStudentEnrollment(
-  formId: string,
-  adminEmail: string = "admin",
-): Promise<void> {
-  const form = await getEnrollmentFormById(formId);
-  if (!form) throw new Error("Enrollment application not found.");
-
-  const email = (form.personalDetails?.email || form.submittedBy || "")
-    .trim()
-    .toLowerCase();
-  if (!email) throw new Error("Applicant email is missing.");
-
-  const studentName =
-    form.personalDetails?.studentName ||
-    `${form.personalDetails?.candidateName || ""} ${form.personalDetails?.initials || ""}`.trim() ||
-    "Student";
-
-  const studentId = form.studentId || form.portalUsername;
-  const username = form.portalUsername;
-  const password = form.portalPassword;
-  const targetBatchId = form.batchId;
-
-  // 1. Check if a student doc already exists with this email
-  const studentQuery = query(
-    collection(db, "students"),
-    where("email", "==", email),
-  );
-  const snap = await getDocs(studentQuery);
-
-  let studentDocId = "";
-  if (!snap.empty) {
-    // Existing student: add batch and activate
-    const existingDoc = snap.docs[0];
-    studentDocId = existingDoc.id;
-    const existingData = existingDoc.data();
-    const currentBatchIds: string[] = Array.isArray(existingData.batchIds)
-      ? existingData.batchIds
-      : existingData.batchId
-        ? [existingData.batchId]
-        : [];
-    const mergedBatchIds = Array.from(
-      new Set([...currentBatchIds, targetBatchId].filter(Boolean)),
-    );
-
-    await updateDoc(doc(db, "students", studentDocId), {
-      status: "active",
-      approvalStatus: "approved",
-      approvedAt: new Date().toISOString(),
-      approvedBy: adminEmail,
-      batchId: targetBatchId,
-      batchIds: mergedBatchIds,
-      portalUsername: existingData.portalUsername || username,
-      portalPassword: existingData.portalPassword || password,
-      photoURL: form.personalDetails?.photoURL || existingData.photoURL || "",
-      updatedAt: new Date().toISOString(),
-    });
-  } else {
-    // New student: create in "students" collection
-    const newStudentData = {
-      name: studentName,
-      email,
-      studentId,
-      portalUsername: username,
-      portalPassword: password,
-      status: "active",
-      approvalStatus: "approved",
-      batchId: targetBatchId,
-      batchIds: [targetBatchId],
-      enrolledDate: new Date().toISOString(),
-      approvedAt: new Date().toISOString(),
-      approvedBy: adminEmail,
-      photoURL: form.personalDetails?.photoURL || "",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const newDocRef = await addDoc(collection(db, "students"), newStudentData);
-    studentDocId = newDocRef.id;
-  }
-
-  // 2. Mark enrollment form as approved
-  await updateDoc(doc(db, ENROLLMENT_FORMS_COLLECTION, formId), {
-    status: "approved",
-    approvalStatus: "approved",
-    approvedAt: new Date().toISOString(),
-    approvedBy: adminEmail,
-    updatedAt: Timestamp.now(),
-  });
-
-  // 3. Increment batch studentCount
-  try {
-    const batchRef = doc(db, "batches", targetBatchId);
-    const batchSnap = await getDoc(batchRef);
-    if (batchSnap.exists()) {
-      const currentCount = batchSnap.data().studentCount || 0;
-      await updateDoc(batchRef, {
-        studentCount: currentCount + 1,
-      });
-    }
-  } catch (err) {
-    console.warn("Could not update batch student count:", err);
-  }
-}
-
-/**
- * Reject an enrollment form
- */
-export async function rejectStudentEnrollment(
-  formId: string,
-  reason: string = "Application rejected by admin",
-): Promise<void> {
-  await updateDoc(doc(db, ENROLLMENT_FORMS_COLLECTION, formId), {
-    status: "rejected",
-    approvalStatus: "rejected",
-    rejectionReason: reason,
-    updatedAt: Timestamp.now(),
-  });
-}
+// Server-side enrollment submission/approval/rejection are defined at the bottom
+// of this file as wrappers around Cloud Functions so expiry, one-time use,
+// unique usernames, validation, and password hashing are enforced on the server.
 
 /**
  * Create a new enrollment form submission (Legacy)
@@ -755,6 +563,120 @@ export async function getBatchById(batchId: string): Promise<{
     schedule: data.schedule || "",
     kind: data.kind === "test" ? "test" : "course",
   };
+}
+
+export async function getOpenEnrollmentBatches(): Promise<
+  Array<{ id: string; name: string; description?: string; schedule?: string; kind?: "course" | "test" }>
+> {
+  const [batchSnap, cfgSnap] = await Promise.all([
+    getDocs(collection(db, "batches")),
+    getDocs(collection(db, BATCH_ENROLLMENT_CONFIGS_COLLECTION)),
+  ]);
+  const closedSet = new Set<string>();
+  cfgSnap.forEach((d) => {
+    if (d.id !== DEFAULT_DECLARATION_DOC_ID && d.data()?.isOpen === false) {
+      closedSet.add(d.id);
+    }
+  });
+  return batchSnap.docs
+    .filter((d) => !closedSet.has(d.id))
+    .map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        name: String(data.name || d.id),
+        description: String(data.description || ""),
+        schedule: String(data.schedule || ""),
+        kind: data.kind === "test" ? "test" : "course",
+      };
+    });
+}
+
+/** Server-side: create a per-student one-time enrollment URL expiring in 10 minutes. */
+export async function createEnrollmentInvite(params: {
+  batchId: string;
+  scheduledFormId?: string;
+  label?: string;
+}): Promise<{ token: string; batchId: string; expiresAtMs: number; url: string }> {
+  const fn = httpsCallable<
+    { batchId: string; scheduledFormId?: string; label?: string },
+    { token: string; batchId: string; expiresAtMs: number }
+  >(functions, "createEnrollmentInvite");
+  const { data } = await fn(params);
+  return {
+    ...data,
+    url: buildShareableFormUrl(data.token),
+  };
+}
+
+/** Server-side: validate a per-student/shareable enrollment link token. */
+export async function validateEnrollmentLink(token: string): Promise<{
+  valid: boolean;
+  reason?: "expired" | "used" | "revoked" | "not_found";
+  message?: string;
+  batchId?: string;
+  scheduledFormId?: string;
+  oneTime?: boolean;
+  expiresAtMs?: number | null;
+}> {
+  const fn = httpsCallable<{ token: string }, any>(functions, "validateEnrollmentLink");
+  const { data } = await fn({ token });
+  return data;
+}
+
+/** Server-side: submit enrollment application with full validation, one-time link & hashing. */
+export async function submitBatchEnrollment(data: EnrollmentFormDTO): Promise<{
+  formId: string;
+  username: string;
+  password: string;
+  studentId: string;
+  balanceDueDate?: string;
+}> {
+  const fn = httpsCallable<
+    EnrollmentFormDTO,
+    { formId: string; username: string; password: string; studentId: string; balanceDueDate?: string }
+  >(functions, "submitEnrollmentApplication");
+  const res = await fn(data);
+  return res.data;
+}
+
+/** Server-side: approve enrollment application & populate student record for dashboard. */
+export async function approveStudentEnrollment(
+  formId: string,
+  _adminEmail: string = "admin",
+): Promise<{ studentDocId: string; status: string }> {
+  const fn = httpsCallable<{ formId: string }, { studentDocId: string; status: string }>(
+    functions,
+    "approveEnrollmentApplication",
+  );
+  const res = await fn({ formId });
+  return res.data;
+}
+
+/** Server-side: reject enrollment application & block login. */
+export async function rejectStudentEnrollment(
+  formId: string,
+  reason: string = "Application rejected by admin",
+): Promise<void> {
+  const fn = httpsCallable<{ formId: string; reason: string }, any>(
+    functions,
+    "rejectEnrollmentApplication",
+  );
+  await fn({ formId, reason });
+}
+
+/** Server-side: reset a student's portal username/password (hashed). */
+export async function setStudentPortalCredentials(params: {
+  studentDocId: string;
+  username: string;
+  password: string;
+}): Promise<{ studentDocId: string; username: string }> {
+  const fn = httpsCallable<
+    { studentDocId: string; username: string; password: string },
+    { studentDocId: string; username: string }
+  >(functions, "setStudentPortalCredentials");
+  const res = await fn(params);
+  return res.data;
 }
 
 export function buildShareableFormUrl(token: string): string {

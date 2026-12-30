@@ -213,40 +213,49 @@ function PortalCredentialsDialog({
   onClose: () => void;
 }) {
   const [username, setUsername] = useState(student.portalUsername || "");
-  const [password, setPassword] = useState(student.portalPassword || "");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<
     "username" | "password" | "all" | null
   >(null);
 
-  // Reset state when a different student is opened
+  // Reset state when a different student is opened (never pre-fill hashed password)
   useEffect(() => {
     setUsername(student.portalUsername || "");
-    setPassword(student.portalPassword || "");
+    setPassword("");
     setSaved(false);
+    setSaveError(null);
     setShowPassword(false);
     setCopiedField(null);
-  }, [student.id, student.portalUsername, student.portalPassword]);
+  }, [student.id, student.portalUsername]);
 
   const handleGenerate = () => {
     setUsername(generatePortalUsername(student.studentId, student.name));
     setPassword(generatePortalPassword());
     setSaved(false);
+    setSaveError(null);
   };
 
   const handleSave = async () => {
     if (!username.trim() || !password.trim()) return;
     setSaving(true);
+    setSaveError(null);
     try {
-      await updateDoc(doc(db, "students", student.id), {
-        portalUsername: username.trim().toLowerCase(),
-        portalPassword: password.trim(),
+      const { setStudentPortalCredentials } = await import(
+        "../../features/enrollment/enrollment-utils"
+      );
+      await setStudentPortalCredentials({
+        studentDocId: student.id,
+        username: username.trim().toLowerCase(),
+        password: password.trim(),
       });
       setSaved(true);
-    } catch (e) {
+    } catch (e: any) {
       console.error("Failed to save credentials:", e);
+      setSaveError(e?.message || "Failed to save credentials.");
     } finally {
       setSaving(false);
     }
@@ -277,9 +286,13 @@ function PortalCredentialsDialog({
             Portal Credentials
           </DialogTitle>
           <DialogDescription>
-            Generate and share a username + password so {student.name} can log
-            in without Google.
+            Set or reset a username + password so {student.name} can log in
+            without Google. Saved passwords are stored hashed and cannot be
+            viewed again — enter a new password to reset.
           </DialogDescription>
+          {saveError && (
+            <p className="text-xs text-rose-600 font-medium pt-1">{saveError}</p>
+          )}
         </DialogHeader>
 
         <div className="space-y-4 py-2">

@@ -1,4 +1,10 @@
-import type { EnrollmentForm } from "./enrollment-types";
+import {
+  FEE_STATUS_LABEL,
+  PDF_DECLARATION_TERMS,
+  PDF_FINAL_DECLARATION_TEXT,
+  longDate,
+  type EnrollmentForm,
+} from "./enrollment-types";
 import { formatDegreeName } from "./enrollment-form-components";
 import bannerImage from "../../../banner.jpeg";
 
@@ -41,8 +47,10 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
       ? bannerImage
       : new URL(bannerImage, window.location.origin).href;
 
-  const activeTerms: string[] =
-    (form as any).declarationTerms && (form as any).declarationTerms.length > 0
+  const isPdfV2 = form.formVersion === "pdf-v2";
+  const activeTerms: string[] = isPdfV2
+    ? PDF_DECLARATION_TERMS
+    : (form as any).declarationTerms && (form as any).declarationTerms.length > 0
       ? (form as any).declarationTerms
       : (form as any).declarationText
         ? (form as any).declarationText
@@ -66,9 +74,28 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
     ? activeTerms.length
     : Object.values(t).filter(Boolean).length;
 
-  const educationRows = (ed?.records || [])
-    .map(
-      (r) => `
+  const quals = (ed as any)?.qualifications;
+  const educationRows = quals
+    ? [
+        ["UG Degree", quals.ug],
+        ["PG Degree", quals.pg],
+        ["Bachelor of Education (B.Ed)", quals.bEd],
+        ["M.Phil / Ph.D", quals.mPhilPhd],
+      ]
+        .filter(([, q]: any) => q && (q.degree || q.passingYear || q.percentage))
+        .map(
+          ([label, q]: any) => `
+      <tr>
+        <td>${label}</td>
+        <td>${fmt(q.degree)}</td>
+        <td>${q.percentage ? `${q.percentage}%` : "—"}</td>
+        <td>${fmt(q.passingYear)}</td>
+      </tr>`,
+        )
+        .join("")
+    : (ed?.records || [])
+        .map(
+          (r) => `
       <tr>
         <td>${formatDegreeName(r.degree || r.tier)}</td>
         <td>${r.major === "Other" ? r.otherMajor || "Other" : r.major || r.majorStream || "—"}</td>
@@ -76,8 +103,8 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
         <td>${r.pstm || "No"}</td>
         <td>${r.passingYear || r.yearOfPassing || "—"}</td>
       </tr>`,
-    )
-    .join("");
+        )
+        .join("");
 
   const workStatusLabel: Record<string, string> = {
     private_emp: "Private Employee",
@@ -372,111 +399,109 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
 
 <div class="header-row">
   <div class="header-left">
-    <div class="doc-badge">Official Admission Application</div>
+    <div class="doc-badge">Student Admission Form</div>
     <div class="header-title">${fmt(p.studentName)}</div>
-    <div class="header-sub">Course: <strong>${fmt(b.batchName || form.batchName || form.courseName || "TNPSC Course")}</strong></div>
+    <div class="header-sub">Batch: <strong>${fmt(b.batchName || form.batchName || form.courseName || "TNPSC Course")}</strong></div>
     <div class="meta-pills">
-      <span class="meta-pill"><strong>App ID:</strong> ${fmt(form.id ? form.id.slice(-8).toUpperCase() : form.studentId || "PENDING")}</span>
-      <span class="meta-pill"><strong>User ID:</strong> ${fmt(form.portalUsername || "—")}</span>
-      <span class="meta-pill"><strong>Status:</strong> ${fmt((form.approvalStatus || form.status || "Submitted").toUpperCase())}</span>
+      <span class="meta-pill"><strong>Student ID:</strong> ${fmt(form.studentId || (form.id ? form.id.slice(-8).toUpperCase() : "PENDING"))}</span>
+      <span class="meta-pill"><strong>Username:</strong> ${fmt(form.portalUsername || "—")}</span>
+      <span class="meta-pill"><strong>Status:</strong> ${fmt((form.approvalStatus || form.status || "Pending").toUpperCase())}</span>
     </div>
   </div>
   <div class="photo-box">${photoBlock}</div>
 </div>
 
-<!-- I. Personal Details -->
+<!-- 01. Personal Information -->
 <div class="section">
-  <div class="section-title">I. Personal Details</div>
+  <div class="section-title">01 — Personal Information</div>
   <div class="fields">
-    ${row("Candidate's Name", fmt(p.candidateName || p.studentName))}
-    ${row("Initials", fmt(p.initials))}
+    ${row("Student Name", fmt(p.studentName || p.candidateName))}
+    ${p.initials ? row("Initials", fmt(p.initials)) : ""}
     ${row("Father's Name", fmt(p.fatherName))}
-    ${row("Gender", fmt(p.gender ? p.gender.charAt(0).toUpperCase() + p.gender.slice(1) : undefined))}
-    ${row("Date of Birth", fmtDate((p as any).dateOfBirth || o.dateOfBirth))}
-    ${row("Mobile No.", fmt(p.mobileNo))}
-    ${row("WhatsApp No.", fmt(p.whatsappNo))}
-    ${row("Telegram No.", fmt(p.telegramNo))}
-    <div class="field">
-      <div class="field-label">E-Mail ID</div>
-      <div class="field-value">${fmt(p.email)}</div>
-    </div>
+    ${row("Date of Birth", fmt((p as any).dateOfBirth || o.dateOfBirth ? longDate((p as any).dateOfBirth || o.dateOfBirth) : undefined))}
+    ${row("Gender", fmt(p.gender ? p.gender.charAt(0).toUpperCase() + p.gender.slice(1) : "Male"))}
+    ${row("Mobile Number", fmt(p.mobileNo))}
+    ${row("WhatsApp Number", fmt(p.whatsappNo))}
+    ${p.telegramNo ? row("Telegram No.", fmt(p.telegramNo)) : ""}
+    ${row("Email Address", fmt(p.email))}
   </div>
 </div>
 
-<!-- II. Address Details -->
+<!-- Residential Address -->
 <div class="section">
-  <div class="section-title">II. Address Breakdown Details</div>
+  <div class="section-title">Residential Address</div>
   <div class="fields">
     ${row("Door No.", fmt(a.doorNo))}
-    ${row("Street / Nagar", fmt(a.streetName || (a as any).streetNagar))}
-    ${(a as any).taluk ? row("Taluk", fmt((a as any).taluk)) : ""}
+    ${row("Street Name", fmt(a.streetName || (a as any).streetNagar))}
+    ${row("City", fmt((a as any).city || (a as any).taluk))}
     ${row("District", fmt(a.district))}
-    ${row("State", fmt(a.state || "Tamil Nadu"))}
-    ${row("Pincode", fmt(a.pincode))}
+    ${row("PIN Code", fmt(a.pincode))}
   </div>
 </div>
 
-<!-- III. Batch & Payment Details -->
+<!-- 02. Educational Information -->
 <div class="section">
-  <div class="section-title">III. Batch & Payment Details</div>
-  <div class="fields">
-    ${row("Batch Name", fmt(b.batchName || form.batchName))}
-    ${row("Date of Payment", fmtDate(b.dateOfPayment))}
-    ${row("Mode of Transaction", fmt(modeLabel[b.modeOfTransaction] || b.modeOfTransaction))}
-    ${b.transactionId ? row("Transaction ID / UTR", fmt(b.transactionId)) : ""}
-    ${row("Batch Start Date", fmt(b.batchStartDate || b.batchDurationStart || form.courseName))}
-    ${row("Batch End Date", fmt(b.batchEndDate || b.batchDurationEnd || "As scheduled"))}
-  </div>
-</div>
-
-<!-- IV. Educational Details -->
-<div class="section">
-  <div class="section-title">IV. Educational Qualifications</div>
+  <div class="section-title">02 — Educational Information</div>
   ${
-    ed.records.length === 0
+    !educationRows
       ? `<p style="font-size:7.5pt;color:#94a3b8;padding:2px 0;">No education records provided.</p>`
-      : `<table class="edu-table">
-           <thead>
-             <tr>
-               <th>Degree</th>
-               <th>Major / Subject</th>
-               <th>% of Marks</th>
-               <th>PSTM Applicable</th>
-               <th>Passing Year</th>
-             </tr>
-           </thead>
-           <tbody>${educationRows}</tbody>
-         </table>`
+      : quals
+        ? `<table class="edu-table">
+             <thead>
+               <tr>
+                 <th>Qualification</th>
+                 <th>Degree / Details</th>
+                 <th>Percentage of Marks</th>
+                 <th>Passing Year</th>
+               </tr>
+             </thead>
+             <tbody>${educationRows}</tbody>
+           </table>`
+        : `<table class="edu-table">
+             <thead>
+               <tr>
+                 <th>Degree</th>
+                 <th>Major / Subject</th>
+                 <th>% of Marks</th>
+                 <th>PSTM Applicable</th>
+                 <th>Passing Year</th>
+               </tr>
+             </thead>
+             <tbody>${educationRows}</tbody>
+           </table>`
   }
 </div>
 
-<!-- V. Demographic & Background Details -->
+<!-- Employment / Work Status -->
 <div class="section">
-  <div class="section-title">V. Demographic & Background Details</div>
+  <div class="section-title">Employment / Work Status</div>
   <div class="fields">
-    ${row("Marital Status", fmt(o.maritalStatus ? o.maritalStatus.charAt(0).toUpperCase() + o.maritalStatus.slice(1) : undefined))}
-    ${row("Work Status", fmt(workStatusLabel[o.workStatus] || o.workStatus))}
-    ${
-      (o as any).departmentName
-        ? row("Department Name", fmt((o as any).departmentName))
-        : ""
-    }
-    ${
-      (o as any).previousTnpscExperience
-        ? row("Previous TNPSC Exam", fmt((o as any).previousTnpscExperience))
-        : ""
-    }
-    ${
-      o.natureOfWork
-        ? `<div class="field full"><div class="field-label">Nature of Work</div><div class="field-value">${fmt(o.natureOfWork)}</div></div>`
-        : ""
-    }
+    ${row("Current Work Status", fmt(workStatusLabel[o.workStatus] || o.workStatus))}
+    ${o.postName ? row("Post Name", fmt(o.postName)) : ""}
+    ${(o as any).departmentName ? row("Department", fmt((o as any).departmentName)) : ""}
+    ${!isPdfV2 && o.maritalStatus ? row("Marital Status", fmt(o.maritalStatus)) : ""}
+    ${!isPdfV2 && (o as any).previousTnpscExperience ? row("Previous TNPSC Exam", fmt((o as any).previousTnpscExperience)) : ""}
   </div>
 </div>
 
-<!-- VI. Terms & Conditions -->
+<!-- 03. Course & Batch Selection -->
 <div class="section">
-  <div class="section-title">VI. Declaration & Terms & Conditions</div>
+  <div class="section-title">03 — Course &amp; Batch Selection</div>
+  <div class="fields">
+    ${row("Former Student of Karthikeyan Analysis Study Circle?", b.formerStudent ? (b.formerStudent === "yes" ? "Yes" : "No") : "—")}
+    ${row("Selected Batch", fmt(b.batchName || form.batchName))}
+    ${row("Date of Admission", b.dateOfAdmission ? longDate(b.dateOfAdmission) : "—")}
+    ${row("Fee Payment Status", b.feeStatus ? FEE_STATUS_LABEL[b.feeStatus] || b.feeStatus : "—")}
+    ${b.balanceDueDate ? row("Balance Fee Payment Deadline", `${longDate(b.balanceDueDate)} (28 days from the date of admission.)`) : ""}
+    ${b.dateOfPayment ? row("Date of Payment", fmtDate(b.dateOfPayment)) : ""}
+    ${b.modeOfTransaction ? row("Mode of Transaction", fmt(modeLabel[b.modeOfTransaction] || b.modeOfTransaction)) : ""}
+    ${b.transactionId ? row("Transaction ID / UTR", fmt(b.transactionId)) : ""}
+  </div>
+</div>
+
+<!-- 06. Declaration & Confirmation -->
+<div class="section">
+  <div class="section-title">06 — Declaration &amp; Confirmation</div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
     <span style="font-size:8.5pt;font-weight:600;color:${termsAgreed >= activeTerms.length || t.agreedAllTerms ? "#16a34a" : "#dc2626"};">
       ${termsAgreed >= activeTerms.length || t.agreedAllTerms ? `${activeTerms.length} / ${activeTerms.length} terms agreed` : `${termsAgreed} / ${activeTerms.length} terms agreed`}
@@ -493,6 +518,7 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
       )
       .join("")}
   </ol>
+  ${isPdfV2 ? `<p style="margin-top:5px;font-size:7pt;font-weight:600;color:#0f172a;">${t.agreedAllTerms ? "☑" : "☐"} ${PDF_FINAL_DECLARATION_TEXT}</p>` : ""}
 </div>
 
 <!-- Signature Section -->

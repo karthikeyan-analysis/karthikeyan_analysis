@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../../../config/firebase";
+import { FEE_STATUS_LABEL, longDate } from "../../features/enrollment/enrollment-types";
 import { useData } from "../../context/DataContext";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -60,6 +63,23 @@ export default function StudentDashboard() {
   const [examTests, setExamTests] = useState<ExamTest[]>([]);
   const [switchingBatch, setSwitchingBatch] = useState(false);
   const [liveClasses, setLiveClasses] = useState<LiveClass[]>([]);
+  const [admissionProfile, setAdmissionProfile] = useState<Record<string, any> | null>(null);
+
+  useEffect(() => {
+    if (!user?.studentRecordId) {
+      setAdmissionProfile(null);
+      return;
+    }
+    let cancelled = false;
+    getDoc(doc(db, "students", user.studentRecordId))
+      .then((snap) => {
+        if (!cancelled) setAdmissionProfile(snap.exists() ? snap.data() : null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.studentRecordId]);
 
   const enrolledBatchIds = useMemo(() => {
     if (!user) return [];
@@ -551,6 +571,90 @@ export default function StudentDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Admission details loaded from the admission database */}
+      {admissionProfile && (
+        <Card className="border-slate-200/80 shadow-none">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-semibold">
+              Admission Details
+            </CardTitle>
+            <p className="text-sm text-slate-500">
+              Loaded automatically from your approved admission record.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <p className="text-xs text-slate-500">Student ID</p>
+                <p className="font-semibold text-slate-900">
+                  {admissionProfile.studentId || user?.studentId || "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Course</p>
+                <p className="font-semibold text-slate-900">
+                  {admissionProfile.course || currentBatch?.name || "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Date of Admission</p>
+                <p className="font-semibold text-slate-900">
+                  {admissionProfile.enrolledDate
+                    ? longDate(admissionProfile.enrolledDate)
+                    : "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Fee Payment Status</p>
+                <p className="font-semibold text-slate-900">
+                  {FEE_STATUS_LABEL[admissionProfile.feeStatus] || "—"}
+                </p>
+              </div>
+              {admissionProfile.balanceDueDate && (
+                <div>
+                  <p className="text-xs text-slate-500">
+                    Balance Fee Payment Deadline
+                  </p>
+                  <p className="font-semibold text-emerald-700">
+                    {longDate(admissionProfile.balanceDueDate)}
+                  </p>
+                </div>
+              )}
+              {admissionProfile.workStatus && (
+                <div>
+                  <p className="text-xs text-slate-500">Work Status</p>
+                  <p className="font-semibold text-slate-900">
+                    {admissionProfile.workStatus}
+                  </p>
+                </div>
+              )}
+              {admissionProfile.mobileNo && (
+                <div>
+                  <p className="text-xs text-slate-500">Mobile Number</p>
+                  <p className="font-semibold text-slate-900">
+                    {admissionProfile.mobileNo}
+                  </p>
+                </div>
+              )}
+              {(admissionProfile.address?.city ||
+                admissionProfile.address?.district) && (
+                <div>
+                  <p className="text-xs text-slate-500">City / District</p>
+                  <p className="font-semibold text-slate-900">
+                    {[
+                      admissionProfile.address?.city,
+                      admissionProfile.address?.district,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </p>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

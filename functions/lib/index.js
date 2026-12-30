@@ -33,9 +33,10 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.studentPortalLogin = exports.aiQuestionAssistant = exports.hasOtherExamAttempt = exports.getExamAnswerKeys = exports.submitExamAttempt = exports.resetMentorPassword = exports.setMentorActive = exports.createMentor = exports.resetCoHostPassword = exports.deleteCoHost = exports.createCoHost = exports.getRecordingPlaybackUrl = exports.getRecordingUploadUrl = exports.realtimeProxy = void 0;
+exports.studentPortalLogin = exports.setStudentPortalCredentials = exports.rejectEnrollmentApplication = exports.approveEnrollmentApplication = exports.submitEnrollmentApplication = exports.checkUsernameAvailable = exports.validateEnrollmentLink = exports.createEnrollmentInvite = exports.aiQuestionAssistant = exports.hasOtherExamAttempt = exports.getExamAnswerKeys = exports.submitExamAttempt = exports.resetMentorPassword = exports.setMentorActive = exports.createMentor = exports.resetCoHostPassword = exports.deleteCoHost = exports.createCoHost = exports.getRecordingPlaybackUrl = exports.getRecordingUploadUrl = exports.realtimeProxy = void 0;
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
+const passwordHash_1 = require("./auth/passwordHash");
 admin.initializeApp();
 var realtimeProxy_1 = require("./liveClasses/realtimeProxy");
 Object.defineProperty(exports, "realtimeProxy", { enumerable: true, get: function () { return realtimeProxy_1.realtimeProxy; } });
@@ -57,43 +58,47 @@ Object.defineProperty(exports, "getExamAnswerKeys", { enumerable: true, get: fun
 Object.defineProperty(exports, "hasOtherExamAttempt", { enumerable: true, get: function () { return attempts_1.hasOtherExamAttempt; } });
 var questionAssistant_1 = require("./ai/questionAssistant");
 Object.defineProperty(exports, "aiQuestionAssistant", { enumerable: true, get: function () { return questionAssistant_1.aiQuestionAssistant; } });
+var enrollment_1 = require("./enrollment/enrollment");
+Object.defineProperty(exports, "createEnrollmentInvite", { enumerable: true, get: function () { return enrollment_1.createEnrollmentInvite; } });
+Object.defineProperty(exports, "validateEnrollmentLink", { enumerable: true, get: function () { return enrollment_1.validateEnrollmentLink; } });
+Object.defineProperty(exports, "checkUsernameAvailable", { enumerable: true, get: function () { return enrollment_1.checkUsernameAvailable; } });
+Object.defineProperty(exports, "submitEnrollmentApplication", { enumerable: true, get: function () { return enrollment_1.submitEnrollmentApplication; } });
+Object.defineProperty(exports, "approveEnrollmentApplication", { enumerable: true, get: function () { return enrollment_1.approveEnrollmentApplication; } });
+Object.defineProperty(exports, "rejectEnrollmentApplication", { enumerable: true, get: function () { return enrollment_1.rejectEnrollmentApplication; } });
+Object.defineProperty(exports, "setStudentPortalCredentials", { enumerable: true, get: function () { return enrollment_1.setStudentPortalCredentials; } });
 /**
- * studentPortalLogin — username + password sign-in for students who cannot use Google.
+ * studentPortalLogin — username + password sign-in for students (web & Android).
  *
- * Accepts { username, password } from the client.
- * Looks up the student record in Firestore by portalUsername, validates the password,
- * then mints a custom Firebase Auth token signed with the student's Firestore doc ID as uid.
- * The client signs in with signInWithCustomToken() which triggers onAuthStateChanged.
+ * Accepts { username, password }.
+ * Looks up student in `students` (or pending/rejected application in `enrollmentForms`),
+ * verifies scrypt password hash (with legacy plaintext fallback until migration runs),
+ * enforces approval status (pending restricted, rejected blocked, approved enabled),
+ * and mints a custom Firebase Auth token with uid = `portal_${studentDoc.id}`.
  */
 exports.studentPortalLogin = (0, https_1.onCall)({ cors: true, invoker: "public" }, async (request) => {
     const rawInput = (request.data?.username || "").trim();
     const username = rawInput.toLowerCase();
     const password = (request.data?.password || "").trim();
-    console.log(`[FUNCTION_AUTH] studentPortalLogin triggered with input: '${rawInput}'`);
     if (!rawInput || !password) {
-        console.warn("[FUNCTION_AUTH] Missing username or password in request");
         throw new https_1.HttpsError("invalid-argument", "Username and password are required.");
     }
     const db = admin.firestore();
     // 1. Try finding student by portalUsername
-    console.log(`[FUNCTION_AUTH] 1. Searching students where portalUsername == '${username}'`);
     let snap = await db
         .collection("students")
         .where("portalUsername", "==", username)
         .limit(1)
         .get();
-    // 2. If not found by portalUsername, try matching email
+    // 2. Fallback: email
     if (snap.empty) {
-        console.log(`[FUNCTION_AUTH] 2. Searching students where email == '${username}'`);
         snap = await db
             .collection("students")
             .where("email", "==", username)
             .limit(1)
             .get();
     }
-    // 3. If not found by email, try matching studentId
+    // 3. Fallback: studentId
     if (snap.empty) {
-        console.log(`[FUNCTION_AUTH] 3. Searching students where studentId == '${rawInput}'`);
         snap = await db
             .collection("students")
             .where("studentId", "==", rawInput)
@@ -101,40 +106,96 @@ exports.studentPortalLogin = (0, https_1.onCall)({ cors: true, invoker: "public"
             .get();
     }
     if (snap.empty) {
-        console.error(`[FUNCTION_AUTH] Student record NOT FOUND for input: '${rawInput}'`);
+        // Check enrollmentForms for pending/rejected (or approved-by-email) application.
+        let enrollSnap = await db
+            .collection("enrollmentForms")
+            .where("portalUsername", "==", username)
+            .limit(5)
+            .get();
+        if (enrollSnap.empty) {
+            enrollSnap = await db
+                .collection("enrollmentForms")
+                .where("submittedBy", "==", username)
+                .limit(5)
+                .get();
+        }
+        if (!enrollSnap.empty) {
+            const matched = enrollSnap.docs.find((d) => {
+                const data = d.data();
+                return (0, passwordHash_1.verifyPassword)(password, data.portalPasswordHash, data.portalPassword);
+            });
+            if (matched) {
+                const enrollData = matched.data();
+                const formEmail = String(enrollData.personalDetails?.email || enrollData.submittedBy || "")
+                    .trim()
+                    .toLowerCase();
+                // If an approved student exists under the same email, log into it.
+                if (formEmail) {
+                    const linked = await db
+                        .collection("students")
+                        .where("email", "==", formEmail)
+                        .limit(1)
+                        .get();
+                    if (!linked.empty) {
+                        const linkedDoc = linked.docs[0];
+                        const linkedData = linkedDoc.data();
+                        if (linkedData.approvalStatus === "rejected") {
+                            throw new https_1.HttpsError("permission-denied", "Your enrollment application was rejected. Please contact the administrator.");
+                        }
+                        if (linkedData.approvalStatus === "pending" || linkedData.status === "pending_approval") {
+                            throw new https_1.HttpsError("permission-denied", "Your enrollment is pending admin approval. Once approved by the administrator, your student account will be activated.");
+                        }
+                        if (linkedData.status === "inactive") {
+                            throw new https_1.HttpsError("permission-denied", "Your account is inactive. Contact your admin.");
+                        }
+                        return await mintStudentToken(db, linkedDoc.id, linkedData);
+                    }
+                }
+                if (enrollData.approvalStatus === "rejected" || enrollData.status === "rejected") {
+                    throw new https_1.HttpsError("permission-denied", "Your enrollment application was rejected. Please contact the administrator.");
+                }
+                if (enrollData.approvalStatus === "approved" || enrollData.status === "approved") {
+                    throw new https_1.HttpsError("failed-precondition", "Your enrollment was approved, but no student account exists for it. Please contact the administrator.");
+                }
+                throw new https_1.HttpsError("permission-denied", "Your enrollment is pending admin approval. Once approved by the administrator, your student account will be activated.");
+            }
+        }
         throw new https_1.HttpsError("unauthenticated", "Invalid username or password.");
     }
     const studentDoc = snap.docs[0];
     const studentData = studentDoc.data();
-    console.log(`[FUNCTION_AUTH] Found student record. DocId: ${studentDoc.id}, Name: '${studentData.name}', Email: '${studentData.email}', PortalUsername: '${studentData.portalUsername}', Status: '${studentData.status}'`);
-    // Check status
-    if (studentData.status === "inactive") {
-        console.warn(`[FUNCTION_AUTH] Account is INACTIVE for student: ${studentDoc.id}`);
-        throw new https_1.HttpsError("permission-denied", "Your account is inactive. Contact your admin.");
-    }
-    // Validate password (stored as plaintext admin-generated code)
-    const storedPassword = (studentData.portalPassword || "").trim();
-    if (!storedPassword || storedPassword !== password) {
-        console.error(`[FUNCTION_AUTH] Password mismatch for student: ${studentDoc.id}. Provided length: ${password.length}, Stored exists: ${Boolean(storedPassword)}`);
+    const ok = (0, passwordHash_1.verifyPassword)(password, studentData.portalPasswordHash, studentData.portalPassword);
+    if (!ok) {
         throw new https_1.HttpsError("unauthenticated", "Invalid username or password.");
     }
-    console.log(`[FUNCTION_AUTH] Password verified! Minting custom token for docId: ${studentDoc.id}`);
-    // Mint a custom token. Use the student Firestore doc ID as the Firebase Auth UID.
-    // The onAuthStateChanged handler → fetchUserData will then load the full student profile.
-    const customUid = `portal_${studentDoc.id}`;
+    // Check approval / active status AFTER password check to avoid leaking account state
+    if (studentData.approvalStatus === "rejected") {
+        throw new https_1.HttpsError("permission-denied", "Your enrollment application was rejected. Please contact the administrator.");
+    }
+    if (studentData.approvalStatus === "pending" ||
+        studentData.status === "pending_approval") {
+        throw new https_1.HttpsError("permission-denied", "Your enrollment is pending admin approval. Once approved by the administrator, your student account will be activated.");
+    }
+    if (studentData.status === "inactive") {
+        throw new https_1.HttpsError("permission-denied", "Your account is inactive. Contact your admin.");
+    }
+    return await mintStudentToken(db, studentDoc.id, studentData);
+});
+async function mintStudentToken(db, studentDocId, studentData) {
+    const customUid = `portal_${studentDocId}`;
     const customToken = await admin.auth().createCustomToken(customUid, {
-        studentRecordId: studentDoc.id,
+        studentRecordId: studentDocId,
         role: "student",
     });
-    // Always write/refresh the users/{uid} doc so fetchUserData always has
-    // up-to-date role, name, email, and studentRecordId — even on repeated logins.
-    const userDocRef = db.collection("users").doc(customUid);
-    await userDocRef.set({
+    await db.collection("users").doc(customUid).set({
         role: "student",
         name: studentData.name || "",
-        email: studentDoc.data().email || "",
-        studentRecordId: studentDoc.id,
+        email: studentData.email || "",
+        studentRecordId: studentDocId,
         updatedAt: new Date().toISOString(),
     }, { merge: true });
-    return { customToken };
-});
+    return {
+        customToken,
+        studentRecordId: studentDocId,
+    };
+}

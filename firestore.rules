@@ -307,18 +307,25 @@ service cloud.firestore {
     }
 
     match /enrollmentForms/{id} {
-      allow create: if true;
-      allow read, update, delete: if isSignedIn() || isAdmin();
+      // Submissions go through submitEnrollmentApplication Cloud Function so
+      // expiry, one-time use, unique username, validation, and hashing are enforced server-side.
+      allow create: if false;
+      allow read, update, delete: if isAdmin();
     }
 
     match /batchEnrollmentConfigs/{id} {
       allow read: if true;
-      allow write: if isSignedIn() || isAdmin();
+      allow write: if isAdmin();
     }
 
     match /shareableFormLinks/{id} {
-      allow read: if true;
-      allow write: if isSignedIn() || isAdmin();
+      // Validated and consumed server-side via validateEnrollmentLink / submitEnrollmentApplication.
+      allow read, write: if isAdmin();
+    }
+
+    match /usernames/{username} {
+      // Server-only uniqueness reservation map.
+      allow read, write: if false;
     }
 
     match /students/{id} {

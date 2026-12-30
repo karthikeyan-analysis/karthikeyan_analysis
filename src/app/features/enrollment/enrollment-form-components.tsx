@@ -20,6 +20,12 @@ import {
   User,
   CreditCard,
 } from "lucide-react";
+import {
+  BALANCE_FEE_DAYS,
+  FEE_STATUS_LABEL,
+  balanceDueDateFor,
+  longDate,
+} from "./enrollment-types";
 import type {
   PersonalDetails,
   AddressDetails,
@@ -1025,6 +1031,14 @@ export function DemographicDetailsForm({
           {/* Conditional Sub-field when Government Employee */}
           {data.workStatus === "Government Employee" && (
             <div className="sm:col-span-2 md:col-span-3 bg-indigo-50/50 border border-indigo-200 rounded-xl p-4">
+              <label className={LABEL_CLS}>Post Name *</label>
+              <input
+                className={`${INPUT_CLS} mb-3`}
+                placeholder="Enter your government post name"
+                value={data.postName || ""}
+                onChange={(e) => set("postName", e.target.value)}
+                required
+              />
               <label className={LABEL_CLS}>Government Department Name *</label>
               <input
                 className={INPUT_CLS}
@@ -1092,6 +1106,79 @@ export function BatchPaymentDetailsForm({
               {resolvedBatchName}
             </span>
           </div>
+
+          <fieldset className="md:col-span-3">
+            <legend className={LABEL_CLS}>
+              Are you a former student of Karthikeyan Analysis Study Circle? *
+            </legend>
+            <div className="flex gap-6 text-sm text-slate-700">
+              {(["yes", "no"] as const).map((v) => (
+                <label key={v} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="formerStudent"
+                    checked={data.formerStudent === v}
+                    onChange={() => set("formerStudent", v)}
+                  />
+                  {v === "yes" ? "Yes" : "No"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div>
+            <label className={LABEL_CLS}>Date of Admission *</label>
+            <input
+              type="date"
+              className={INPUT_CLS}
+              value={data.dateOfAdmission || ""}
+              onChange={(e) =>
+                onChange({
+                  ...data,
+                  dateOfAdmission: e.target.value,
+                  balanceDueDate: balanceDueDateFor(e.target.value, data.feeStatus),
+                })
+              }
+              required
+            />
+          </div>
+
+          <fieldset className="md:col-span-2">
+            <legend className={LABEL_CLS}>Fee Payment Status *</legend>
+            <div className="flex flex-wrap gap-6 text-sm text-slate-700">
+              {(["full", "half"] as const).map((v) => (
+                <label key={v} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="feeStatus"
+                    checked={data.feeStatus === v}
+                    onChange={() =>
+                      onChange({
+                        ...data,
+                        feeStatus: v,
+                        balanceDueDate: balanceDueDateFor(data.dateOfAdmission, v),
+                      })
+                    }
+                  />
+                  {FEE_STATUS_LABEL[v]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {data.balanceDueDate && (
+            <div className="md:col-span-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5">
+              <span className="text-xs font-semibold text-slate-600 block">
+                Balance Fee Payment Deadline
+              </span>
+              <span className="text-base font-bold text-emerald-700 block">
+                {longDate(data.balanceDueDate)}
+              </span>
+              <span className="text-[10px] text-slate-500">
+                {BALANCE_FEE_DAYS} days from the date of admission.
+              </span>
+            </div>
+          )}
 
           {/* Date of Payment */}
           <div>
@@ -1296,15 +1383,31 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
           <span className="text-xs font-bold text-indigo-800 uppercase tracking-wide">
             Generated Student Credentials
           </span>
-          <div className="text-sm font-semibold text-slate-900 mt-0.5">
-            Username:{" "}
-            <code className="bg-white px-2 py-0.5 rounded border border-indigo-200 font-mono text-indigo-700">
-              {form.portalUsername}
-            </code>
-            {" • "}Password:{" "}
-            <code className="bg-white px-2 py-0.5 rounded border border-indigo-200 font-mono text-indigo-700">
-              {form.portalPassword}
-            </code>
+          <div className="text-sm font-semibold text-slate-900 mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            {form.studentId && (
+              <span>
+                ID:{" "}
+                <code className="bg-white px-2 py-0.5 rounded border border-indigo-200 font-mono text-indigo-700">
+                  {form.studentId}
+                </code>
+              </span>
+            )}
+            <span>
+              Username:{" "}
+              <code className="bg-white px-2 py-0.5 rounded border border-indigo-200 font-mono text-indigo-700">
+                {form.portalUsername}
+              </code>
+            </span>
+            <span>
+              Password:{" "}
+              <span className="text-xs font-medium text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
+                {form.portalPasswordHash
+                  ? "Hidden (hashed)"
+                  : form.portalPassword
+                    ? "Legacy (reset in Students)"
+                    : "Not set"}
+              </span>
+            </span>
           </div>
         </div>
         <span
@@ -1350,39 +1453,47 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
           </div>
 
           {/* Details Grid */}
-          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs w-full">
-            <div>
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5 text-xs w-full min-w-0">
+            <div className="min-w-0">
               <span className="text-slate-500">Candidate Name:</span>{" "}
-              <span className="font-semibold text-slate-800">
+              <span className="font-semibold text-slate-800 break-words">
                 {p?.studentName || p?.candidateName}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-slate-500">Gender:</span>{" "}
               <span className="font-semibold text-slate-800 capitalize">
                 {p?.gender}
               </span>
             </div>
-            <div>
+            {(d?.dateOfBirth || p?.dateOfBirth) && (
+              <div className="min-w-0">
+                <span className="text-slate-500">Date of Birth:</span>{" "}
+                <span className="font-semibold text-slate-800">
+                  {longDate(d?.dateOfBirth || p?.dateOfBirth)}
+                </span>
+              </div>
+            )}
+            <div className="min-w-0">
               <span className="text-slate-500">Father's Name:</span>{" "}
-              <span className="font-semibold text-slate-800">
+              <span className="font-semibold text-slate-800 break-words">
                 {p?.fatherName}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-slate-500">Email:</span>{" "}
-              <span className="font-semibold text-slate-800">{p?.email}</span>
+              <span className="font-semibold text-slate-800 break-all">{p?.email}</span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-slate-500">Mobile:</span>{" "}
               <span className="font-semibold text-slate-800">
                 {p?.mobileNo}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-slate-500">WhatsApp:</span>{" "}
               <span className="font-semibold text-slate-800">
-                {p?.whatsappNo}
+                {p?.whatsappNo || "—"}
               </span>
             </div>
           </div>
@@ -1406,8 +1517,10 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
             </span>
           </div>
           <div>
-            <span className="text-slate-500">Taluk:</span>{" "}
-            <span className="font-semibold text-slate-800">{a?.taluk}</span>
+            <span className="text-slate-500">City / Taluk:</span>{" "}
+            <span className="font-semibold text-slate-800">
+              {a?.city || a?.taluk || "—"}
+            </span>
           </div>
           <div>
             <span className="text-slate-500">District:</span>{" "}
@@ -1426,38 +1539,70 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
           Educational Qualifications
         </h3>
         <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
-          <table className="w-full text-left">
-            <thead className="bg-slate-100 font-bold text-slate-700">
-              <tr>
-                <th className="p-2">Degree</th>
-                <th className="p-2">Major / Subject</th>
-                <th className="p-2">Percentage</th>
-                <th className="p-2">PSTM Applicable</th>
-                <th className="p-2">Passing Year</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {ed?.records?.map((r, i) => (
-                <tr key={i}>
-                  <td className="p-2 font-semibold">
-                    {formatDegreeName(r.degree || r.tier)}
-                  </td>
-                  <td className="p-2">
-                    {r.major === "Other"
-                      ? r.otherMajor
-                      : r.major || r.majorStream}
-                  </td>
-                  <td className="p-2">
-                    {r.percentage || r.percentageOfMarks}%
-                  </td>
-                  <td className="p-2">{r.pstm || "No"}</td>
-                  <td className="p-2">
-                    {r.passingYear || r.yearOfPassing || "—"}
-                  </td>
+          {ed?.qualifications ? (
+            <table className="w-full text-left">
+              <thead className="bg-slate-100 font-bold text-slate-700">
+                <tr>
+                  <th className="p-2">Qualification</th>
+                  <th className="p-2">Degree / Details</th>
+                  <th className="p-2">Passing Year</th>
+                  <th className="p-2">Percentage</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {(
+                  [
+                    ["UG Degree", ed.qualifications.ug],
+                    ["PG Degree", ed.qualifications.pg],
+                    ["Bachelor of Education (B.Ed)", ed.qualifications.bEd],
+                    ["M.Phil / Ph.D", ed.qualifications.mPhilPhd],
+                  ] as const
+                )
+                  .filter(([, q]) => q && (q.degree || q.passingYear || q.percentage))
+                  .map(([label, q]) => (
+                    <tr key={label}>
+                      <td className="p-2 font-semibold">{label}</td>
+                      <td className="p-2">{q.degree || "—"}</td>
+                      <td className="p-2">{q.passingYear || "—"}</td>
+                      <td className="p-2">{q.percentage ? `${q.percentage}%` : "—"}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-left">
+              <thead className="bg-slate-100 font-bold text-slate-700">
+                <tr>
+                  <th className="p-2">Degree</th>
+                  <th className="p-2">Major / Subject</th>
+                  <th className="p-2">Percentage</th>
+                  <th className="p-2">PSTM Applicable</th>
+                  <th className="p-2">Passing Year</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {ed?.records?.map((r, i) => (
+                  <tr key={i}>
+                    <td className="p-2 font-semibold">
+                      {formatDegreeName(r.degree || r.tier)}
+                    </td>
+                    <td className="p-2">
+                      {r.major === "Other"
+                        ? r.otherMajor
+                        : r.major || r.majorStream}
+                    </td>
+                    <td className="p-2">
+                      {r.percentage || r.percentageOfMarks}%
+                    </td>
+                    <td className="p-2">{r.pstm || "No"}</td>
+                    <td className="p-2">
+                      {r.passingYear || r.yearOfPassing || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 
@@ -1485,6 +1630,12 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
               {d?.workStatus}
             </span>
           </div>
+          {d?.postName && (
+            <div className="col-span-2">
+              <span className="text-slate-500">Post Name:</span>{" "}
+              <span className="font-semibold text-slate-800">{d.postName}</span>
+            </div>
+          )}
           {d?.departmentName && (
             <div className="col-span-2">
               <span className="text-slate-500">Department:</span>{" "}
@@ -1514,6 +1665,32 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
               {form.batchDetails?.batchName || form.batchName || "—"}
             </span>
           </div>
+          {form.batchDetails?.formerStudent && (
+            <div>
+              <span className="text-slate-500">Former Student:</span>{" "}
+              <span className="font-semibold text-slate-800">
+                {form.batchDetails.formerStudent === "yes" ? "Yes" : "No"}
+              </span>
+            </div>
+          )}
+          {form.batchDetails?.dateOfAdmission && (
+            <div>
+              <span className="text-slate-500">Date of Admission:</span>{" "}
+              <span className="font-semibold text-slate-800">
+                {longDate(form.batchDetails.dateOfAdmission)}
+              </span>
+            </div>
+          )}
+          {form.batchDetails?.feeStatus && (
+            <div>
+              <span className="text-slate-500">Fee Status:</span>{" "}
+              <span className="font-semibold text-slate-800">
+                {FEE_STATUS_LABEL[form.batchDetails.feeStatus]}
+                {form.batchDetails.balanceDueDate &&
+                  ` (balance by ${longDate(form.batchDetails.balanceDueDate)})`}
+              </span>
+            </div>
+          )}
           <div>
             <span className="text-slate-500">Date of Payment:</span>{" "}
             <span className="font-semibold text-slate-800">
