@@ -227,13 +227,6 @@ export const realtimeProxy = onRequest(
             res.status(412).send("The host hasn't started this class yet.");
             return;
           }
-          if (role === "student") {
-            const entry = (await classSnap.ref.collection("joinRequests").doc(uid).get()).data();
-            if (entry?.run !== run || entry.status !== "admitted") {
-              res.status(403).send("A host must admit you before you can join.");
-              return;
-            }
-          }
         }
       }
 

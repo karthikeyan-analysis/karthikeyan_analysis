@@ -1,4 +1,4 @@
-import { ClassComments, ClassJoinRequests } from "../../components/liveClasses/ClassParticipation";
+import { ClassComments } from "../../components/liveClasses/ClassParticipation";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useObservableAsValue } from "partytracks/react";
@@ -876,7 +876,6 @@ function LiveClassRoomInner({
 
         {/* RIGHT SIDEBAR: Doubts box & Host's own video preview below it */}
         <div className="space-y-3">
-          <ClassJoinRequests classId={classId} run={cls.activeSince ?? ""} />
           <ClassComments classId={classId} user={{ uid, name }} />
           <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
             <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800">

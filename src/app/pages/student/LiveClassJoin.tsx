@@ -1,4 +1,4 @@
-import { ClassComments, ClassLobby } from "../../components/liveClasses/ClassParticipation";
+import { ClassComments } from "../../components/liveClasses/ClassParticipation";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useObservableAsValue } from "partytracks/react";
@@ -709,10 +709,5 @@ export default function LiveClassJoin() {
   }
   if (!cls || cls.status !== "active") return <WaitingForHost cls={cls} />;
 
-  return (
-    <ClassLobby key={JSON.stringify([id, user.id, cls.activeSince])} classId={id}
-      run={cls.activeSince ?? ""} user={{ uid: user.id, name: user.name }}>
-      <StudentCallInner classId={id} cls={cls} />
-    </ClassLobby>
-  );
+  return <StudentCallInner key={JSON.stringify([id, user.id, cls.activeSince])} classId={id} cls={cls} />;
 }

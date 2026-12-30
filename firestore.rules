@@ -553,32 +553,13 @@ service cloud.firestore {
             .hasAny(cls.get("batchIds", [cls.get("batchId", "")]));
       }
 
-      function activeRun(run) {
-        return parentClass().status == "active" && run == parentClass().get("activeSince", "");
-      }
-
-      function admittedStudent() {
-        let uid = request.auth.uid;
-        let entry = get(/databases/$(database)/documents/liveClasses/$(id)/joinRequests/$(uid)).data;
-        return enrolledStudent() && entry.status == "admitted" && activeRun(entry.run);
-      }
-
-      match /joinRequests/{uid} {
-        allow read: if isOwner(uid) || classStaff();
-        allow create, update: if isOwner(uid) && enrolledStudent()
-          && request.resource.data.keys().hasOnly(["name", "run", "status"])
-          && request.resource.data.name is string && request.resource.data.name.size() <= 120
-          && request.resource.data.status == "pending" && activeRun(request.resource.data.run)
-          && (resource == null || resource.data.run != request.resource.data.run);
-        allow update: if classStaff() && activeRun(resource.data.run)
-          && resource.data.status == "pending"
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
-          && request.resource.data.status in ["admitted", "denied"];
+      function canJoinActiveClass() {
+        return isSignedIn() && parentClass().status == "active" && enrolledStudent();
       }
 
       match /comments/{commentId} {
-        allow read: if classStaff() || (isSignedIn() && admittedStudent());
-        allow create: if isSignedIn() && (classStaff() || admittedStudent())
+        allow read: if classStaff() || canJoinActiveClass();
+        allow create: if isSignedIn() && (classStaff() || canJoinActiveClass())
           && parentClass().status == "active"
           && request.resource.data.keys().hasOnly(["uid", "name", "text", "createdAt"])
           && request.resource.data.uid == request.auth.uid
@@ -610,11 +591,11 @@ service cloud.firestore {
       }
 
       match /presence/{uid} {
-        allow read: if classStaff() || (isSignedIn() && admittedStudent());
+        allow read: if classStaff() || canJoinActiveClass();
         allow delete: if isOwner(uid);
         allow create, update: if isOwner(uid)
           && ((classStaff() && request.resource.data.role in ["host", "co-host"])
-            || (request.resource.data.role == "student" && admittedStudent()));
+            || (request.resource.data.role == "student" && canJoinActiveClass()));
         allow update: if classStaff()
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(["mutedByHost", "videoDisabledByHost", "kicked", "updatedAt"]);
