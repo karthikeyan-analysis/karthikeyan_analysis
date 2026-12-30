@@ -143,7 +143,6 @@ export default function EnrollmentManagement() {
   // Link Copy states
   const [copiedDirectLink, setCopiedDirectLink] = useState(false);
   const [copiedFormId, setCopiedFormId] = useState<string | null>(null);
-  const [inviteBatchId, setInviteBatchId] = useState<string>("");
   const [inviteCreating, setInviteCreating] = useState(false);
   const [generatedInvite, setGeneratedInvite] = useState<{
     url: string;
@@ -152,15 +151,9 @@ export default function EnrollmentManagement() {
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const handleGenerateOneTimeInvite = async () => {
-    const target =
-      inviteBatchId || (selectedBatch !== "all" ? selectedBatch : batches[0]?.id || "");
-    if (!target) {
-      alert("Please select a batch first.");
-      return;
-    }
     setInviteCreating(true);
     try {
-      const res = await createEnrollmentInvite({ batchId: target });
+      const res = await createEnrollmentInvite();
       setGeneratedInvite({ url: res.url, expiresAtMs: res.expiresAtMs });
       setCopiedInvite(false);
     } catch (err: any) {
@@ -772,31 +765,17 @@ export default function EnrollmentManagement() {
             <div>
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-emerald-700" />
-                One-Time Student Application Link (Expires in 10 Minutes)
+                One-Time Student Admission Link (Expires in 10 Minutes)
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Generate a unique, single-use link for one student. It expires 10 minutes after creation and cannot be submitted twice.
+                Generate a single-use link for one student. The student selects their batch on the admission form.
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <select
-                className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800"
-                value={
-                  inviteBatchId ||
-                  (selectedBatch !== "all" ? selectedBatch : batches[0]?.id || "")
-                }
-                onChange={(e) => setInviteBatchId(e.target.value)}
-              >
-                {batches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
               <Button
                 size="sm"
                 onClick={handleGenerateOneTimeInvite}
-                disabled={inviteCreating || batches.length === 0}
+                disabled={inviteCreating}
                 className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs gap-1.5"
               >
                 <KeyRound className="w-3.5 h-3.5" />

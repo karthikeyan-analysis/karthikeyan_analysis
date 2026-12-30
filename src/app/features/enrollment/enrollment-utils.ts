@@ -594,12 +594,12 @@ export async function getOpenEnrollmentBatches(): Promise<
 
 /** Server-side: create a per-student one-time enrollment URL expiring in 10 minutes. */
 export async function createEnrollmentInvite(params: {
-  batchId: string;
+  batchId?: string;
   scheduledFormId?: string;
   label?: string;
-}): Promise<{ token: string; batchId: string; expiresAtMs: number; url: string }> {
+} = {}): Promise<{ token: string; batchId: string; expiresAtMs: number; url: string }> {
   const fn = httpsCallable<
-    { batchId: string; scheduledFormId?: string; label?: string },
+    { batchId?: string; scheduledFormId?: string; label?: string },
     { token: string; batchId: string; expiresAtMs: number }
   >(functions, "createEnrollmentInvite");
   const { data } = await fn(params);

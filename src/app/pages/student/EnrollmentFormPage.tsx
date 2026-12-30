@@ -196,11 +196,6 @@ export default function PublicEnrollmentForm() {
               return;
             }
           }
-          if (check.batchId) {
-            setSelectedBatchId(check.batchId);
-            const cfg = await getBatchEnrollmentConfig(check.batchId);
-            if (cfg?.courseName && !cancelled) setCourseName(cfg.courseName);
-          }
           setLoading(false);
           return;
         }

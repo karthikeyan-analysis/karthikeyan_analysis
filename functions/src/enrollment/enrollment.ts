@@ -96,14 +96,14 @@ export const createEnrollmentInvite = onCall(
     const scheduledFormId = str(request.data?.scheduledFormId);
     const label = str(request.data?.label);
 
-    if (!batchId) {
-      throw new HttpsError("invalid-argument", "Target batch is required.");
-    }
-
     const db = admin.firestore();
-    const batchSnap = await db.collection("batches").doc(batchId).get();
-    if (!batchSnap.exists) {
-      throw new HttpsError("not-found", "Target batch not found.");
+    let batchName = "";
+    if (batchId) {
+      const batchSnap = await db.collection("batches").doc(batchId).get();
+      if (!batchSnap.exists) {
+        throw new HttpsError("not-found", "Target batch not found.");
+      }
+      batchName = str(batchSnap.data()?.name);
     }
 
     const token = crypto.randomBytes(24).toString("base64url");
@@ -114,7 +114,7 @@ export const createEnrollmentInvite = onCall(
       token,
       formId: "",
       batchId,
-      batchName: str(batchSnap.data()?.name),
+      batchName,
       scheduledFormId: scheduledFormId || "",
       label,
       oneTime: true,
