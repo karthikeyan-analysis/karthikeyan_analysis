@@ -20,13 +20,14 @@ import {
   guestJoinUrl,
   isPasscodeGuestTestConfigured,
 } from "../../features/exams/settings";
+import CameraWall from "../../components/exams/CameraWall";
 import PhoneMonitorCell from "../../components/exams/PhoneMonitorCell";
 import { useMonitorOverview } from "../../features/monitoring/useMonitorOverview";
 import { resolveAttemptParticipant } from "../../features/exams/adminTestReportUtils";
 import { ExamCloseToggleButton } from "../../components/exams/ExamCloseToggleButton";
 import { useData } from "../../context/DataContext";
 import type { ExamAttempt, ExamTest } from "../../features/exams/types";
-import { Link2, Loader2, Pause, Play, Radio } from "lucide-react";
+import { LayoutGrid, Link2, List, Loader2, Pause, Play, Radio } from "lucide-react";
 import { CopyGuestLinkButton } from "../../components/exams/CopyGuestLinkButton";
 
 export default function ExamDashboardPage() {
@@ -43,6 +44,7 @@ export default function ExamDashboardPage() {
   const [liveAttempts, setLiveAttempts] = useState<ExamAttempt[]>([]);
   const [pausedUids, setPausedUids] = useState<string[]>([]);
   const [pausingUid, setPausingUid] = useState<string | null>(null);
+  const [showWall, setShowWall] = useState(false);
 
   const patchTest = (updated: ExamTest) => setTest(updated);
 
@@ -165,12 +167,32 @@ export default function ExamDashboardPage() {
               <Radio className="w-4 h-4 text-green-600 animate-pulse" />
               Live Monitor
               <Badge className="bg-green-100 text-green-800 ml-1">{liveAttempts.length} active</Badge>
+              {monitoringOn && (
+                <Button size="sm" className="ml-auto bg-indigo-600 hover:bg-indigo-700" onClick={() => setShowWall((v) => !v)}>
+                  {showWall
+                    ? <><List className="w-3.5 h-3.5 mr-1" />Show list</>
+                    : <><LayoutGrid className="w-3.5 h-3.5 mr-1" />View all cameras</>
+                  }
+                </Button>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-slate-500 mb-3">
               Pause a student to temporarily block their exam screen. Their answers are saved and the timer keeps running.
             </p>
+            {monitoringOn && showWall ? (
+              <CameraWall
+                students={liveAttempts.map((a) => ({
+                  uid: a.uid,
+                  name: resolveAttemptParticipant(a, students).name || "Unknown",
+                }))}
+                monitorByUid={monitorByUid}
+                pausedUids={pausedUids}
+                busyUid={pausingUid}
+                onTogglePause={(uid) => void togglePause(uid)}
+              />
+            ) : (
             <div className="space-y-2">
               {liveAttempts.map((attempt) => {
                 const p = resolveAttemptParticipant(attempt, students);
@@ -215,6 +237,7 @@ export default function ExamDashboardPage() {
                 );
               })}
             </div>
+            )}
           </CardContent>
         </Card>
       )}

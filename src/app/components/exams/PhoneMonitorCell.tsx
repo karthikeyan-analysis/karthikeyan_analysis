@@ -6,7 +6,7 @@ import { subscribeMonitorFrame } from "../../features/monitoring/monitorApi";
 import type { MonitorOverviewEntry } from "../../features/monitoring/useMonitorOverview";
 import type { MonitorFrame } from "../../features/monitoring/monitorTypes";
 
-const LINK_LABEL: Record<string, { text: string; cls: string }> = {
+export const LINK_LABEL: Record<string, { text: string; cls: string }> = {
   alive: { text: "Phone live", cls: "bg-green-100 text-green-800 border-green-200" },
   connecting: { text: "Phone connecting", cls: "bg-sky-100 text-sky-800 border-sky-200" },
   lost: { text: "Phone lost", cls: "bg-red-100 text-red-800 border-red-200" },
