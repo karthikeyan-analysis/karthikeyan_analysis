@@ -16,13 +16,6 @@ export function initialsFromName(name: string) {
   return (parts[0]![0] + parts[parts.length - 1]![0]).toUpperCase();
 }
 
-/** Stable seat label ("C001"…) derived from the candidate and the test. */
-export function cbtSystemName(seed: string) {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return `C${String((h % 900) + 100).padStart(3, "0")}`;
-}
-
 export function CbtLogoBar({ className }: { className?: string }) {
   return (
     <div

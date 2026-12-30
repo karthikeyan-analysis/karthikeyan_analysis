@@ -21,9 +21,9 @@ import type {
   ExamTest,
 } from "../../features/exams/types";
 import {
-  buildCbtSectionSummary,
+  buildCbtSummary,
   cbtSummaryStorageKey,
-  type CbtSectionSummaryRow,
+  type CbtSummaryRow,
 } from "../../features/exams/cbtSummary";
 import {
   feedbackId,
@@ -111,12 +111,12 @@ export default function ExamCompletion() {
     };
   }, [navigate, testId, uid]);
 
-  const rows: CbtSectionSummaryRow[] = useMemo(() => {
+  const rows: CbtSummaryRow[] = useMemo(() => {
     if (!test || !attempt) return [];
     try {
       const raw = sessionStorage.getItem(cbtSummaryStorageKey(testId, uid));
       if (raw) {
-        const parsed = JSON.parse(raw) as CbtSectionSummaryRow[];
+        const parsed = JSON.parse(raw) as CbtSummaryRow[];
         if (Array.isArray(parsed) && parsed.length) return parsed;
       }
     } catch {}
@@ -124,7 +124,7 @@ export default function ExamCompletion() {
     // stored, so every unanswered question counts as "Not Answered").
     const visitedAll: Record<string, true> = {};
     questions.forEach((q) => (visitedAll[q.id] = true));
-    return buildCbtSectionSummary(
+    return buildCbtSummary(
       test,
       questions,
       attempt.answers || {},
@@ -184,15 +184,22 @@ export default function ExamCompletion() {
 
   const shell = (children: ReactNode) => (
     <div className={cn("min-h-screen flex flex-col bg-white", CBT_FONT)}>
-      {step === "exit" ? <div className="h-9 shrink-0 bg-[#0018f9]" /> : <CbtLogoBar />}
-      <div className={cn("shrink-0 bg-[#0c1b3d] px-3 py-1.5 text-xs font-bold text-yellow-300", step === "exit" && "hidden")}>
-        {test?.title || "Assessment"}
-      </div>
       {step === "summary" ? (
-        <div className="flex shrink-0 justify-end border-b border-sky-200 bg-slate-50 px-6 py-2">
-          <div className="flex items-center gap-4">{photo}</div>
-        </div>
-      ) : null}
+        <>
+          <div className="shrink-0 bg-[#0c1b3d] px-3 py-1.5 text-xs font-bold text-yellow-300">
+            {test?.title || "Assessment"}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-b border-sky-200 bg-white px-4 py-2 sm:px-6">
+            <CbtLogoBar className="min-w-0 flex-1 basis-60 border-b-0" />
+            <div className="flex items-center gap-4">{photo}</div>
+          </div>
+        </>
+      ) : (
+        <>
+          {step === "exit" ? null : <CbtLogoBar />}
+          <div className="h-9 shrink-0 bg-[#0018f9]" />
+        </>
+      )}
       <div className="flex-1 min-h-0 flex flex-col sm:flex-row">
         <div className="flex-1 min-w-0 p-4 sm:p-6">{children}</div>
         {step === "feedback" || step === "loading" ? (

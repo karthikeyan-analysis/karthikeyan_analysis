@@ -21,14 +21,11 @@ import {
   CbtLogoBar,
   CbtSignInField,
   PaletteShape,
-  cbtSystemName,
 } from "../../components/exams/CbtParts";
 import {
-  buildCbtSectionSummary,
+  buildCbtSummary,
   cbtPaletteStatus,
-  cbtSectionIdOf,
   cbtSummaryStorageKey,
-  getCbtSections,
 } from "../../features/exams/cbtSummary";
 import {
   Dialog,
@@ -1159,7 +1156,7 @@ export default function TakeExam({
         sessionStorage.setItem(
           cbtSummaryStorageKey(testId, uid),
           JSON.stringify(
-            buildCbtSectionSummary(
+            buildCbtSummary(
               test,
               questions,
               answers,
@@ -1535,9 +1532,9 @@ export default function TakeExam({
         <div className="bg-[#666666] px-4 py-3 text-white">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <div className="text-xs">System Name :</div>
-              <div className="text-3xl font-semibold leading-tight text-yellow-300">
-                {cbtSystemName(`${uid}:${testId}`)}
+              <div className="text-xs">Exam Name :</div>
+              <div className="text-2xl sm:text-3xl font-semibold leading-tight text-yellow-300 break-words">
+                {test.title}
               </div>
               <p className="mt-1 text-xs text-slate-100">
                 Kindly contact the invigilator if there are any discrepancies in
@@ -1814,15 +1811,6 @@ export default function TakeExam({
   }
 
   // ── Screen 4: the exam ──
-  const sections = getCbtSections(test, questions);
-  const activeSectionId = currentQuestion
-    ? cbtSectionIdOf(test, currentQuestion)
-    : sections[0]?.id;
-  const activeSection =
-    sections.find((s) => s.id === activeSectionId) ?? sections[0];
-  const sectionItems = questions
-    .map((q, idx) => ({ q, idx }))
-    .filter(({ q }) => cbtSectionIdOf(test, q) === activeSectionId);
   const legendCounts = {
     answered: 0,
     not_answered: 0,
@@ -1830,7 +1818,7 @@ export default function TakeExam({
     marked_for_review: 0,
     answered_marked: 0,
   };
-  for (const { q } of sectionItems) legendCounts[paletteStatus[q.id] ?? "not_visited"]++;
+  for (const q of questions) legendCounts[paletteStatus[q.id] ?? "not_visited"]++;
 
   // TNPSC style: with "Answer not known" offered (or blanks refused) every question must be attempted.
   const isMandatory = (q?: ExamQuestionPublic) =>
@@ -1919,14 +1907,7 @@ export default function TakeExam({
               {paletteHidden ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
 
-            <div className="shrink-0 bg-[#eeeeee] px-3 pb-2 pt-2">
-              <span className="relative inline-flex items-center gap-1.5 rounded-sm bg-[#147db2] px-4 py-1.5 text-xs font-semibold text-white after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-[6px] after:border-transparent after:border-t-[#147db2] after:content-['']">
-                Group 1
-                <Info className="h-3.5 w-3.5" />
-              </span>
-            </div>
-            <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-3 py-1 text-xs">
-              <span className="font-semibold text-slate-700">Sections</span>
+            <div className="shrink-0 flex items-center justify-end border-b border-slate-200 px-3 py-2 text-sm">
               <span
                 className={cn(
                   "font-bold tabular-nums",
@@ -1937,32 +1918,6 @@ export default function TakeExam({
               >
                 Time Left : {timeLeftLabel}
               </span>
-            </div>
-            <div className="shrink-0 flex flex-wrap gap-1 px-3 py-1.5 border-b border-slate-200">
-              {sections.map((s) => {
-                const active = s.id === activeSectionId;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      const first = questions.findIndex(
-                        (q) => cbtSectionIdOf(test, q) === s.id,
-                      );
-                      if (first >= 0) goToQuestion(first);
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-t px-3 py-1 text-xs font-semibold",
-                      active
-                        ? "bg-sky-600 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200",
-                    )}
-                  >
-                    {s.name}
-                    <Info className="h-3.5 w-3.5" />
-                  </button>
-                );
-              })}
             </div>
 
             <div className="shrink-0 flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5">
@@ -2310,9 +2265,6 @@ export default function TakeExam({
               </div>
             </div>
 
-            <div className="shrink-0 bg-[#147db2] px-3 py-2 text-base font-bold text-white">
-              {activeSection?.name}
-            </div>
             <div className="shrink-0 bg-[#e5f6fd] px-3 pt-2 text-xs font-bold text-slate-700">
               Choose a Question
             </div>
@@ -2321,7 +2273,7 @@ export default function TakeExam({
               aria-label="Question navigation"
             >
               <div className="grid grid-cols-4 gap-2.5 justify-items-center">
-                {sectionItems.map(({ q, idx }) => (
+                {questions.map((q, idx) => (
                   <PaletteShape
                     key={q.id}
                     status={paletteStatus[q.id] ?? "not_visited"}
