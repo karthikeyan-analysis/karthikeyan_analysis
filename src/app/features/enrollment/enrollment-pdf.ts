@@ -1,5 +1,7 @@
 import {
   FEE_STATUS_LABEL,
+  ADMISSION_TERMS_URL,
+  ADMISSION_TERMS_VERSION,
   PDF_DECLARATION_TERMS,
   PDF_FINAL_DECLARATION_TEXT,
   longDate,
@@ -47,7 +49,9 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
       ? bannerImage
       : new URL(bannerImage, window.location.origin).href;
 
-  const isPdfV2 = form.formVersion === "pdf-v2";
+  const is2027 = t.version === ADMISSION_TERMS_VERSION;
+  const isPdfV2 = form.formVersion === "pdf-v2" || is2027;
+  const termsUrl = new URL(ADMISSION_TERMS_URL, window.location.origin).href;
   const activeTerms: string[] = isPdfV2
     ? PDF_DECLARATION_TERMS
     : (form as any).declarationTerms && (form as any).declarationTerms.length > 0
@@ -81,13 +85,15 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
         ["PG Degree", quals.pg],
         ["Bachelor of Education (B.Ed)", quals.bEd],
         ["M.Phil / Ph.D", quals.mPhilPhd],
+        ["M.Phil", quals.mPhil],
+        ["Ph.D", quals.phd],
       ]
         .filter(([, q]: any) => q && (q.degree || q.passingYear || q.percentage))
         .map(
           ([label, q]: any) => `
       <tr>
         <td>${label}</td>
-        <td>${fmt(q.degree)}</td>
+        <td>${fmt(q.subject ? `${q.degree} - ${q.subject}` : q.degree)}</td>
         <td>${q.percentage ? `${q.percentage}%` : "—"}</td>
         <td>${fmt(q.passingYear)}</td>
       </tr>`,
@@ -489,7 +495,9 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
   <div class="section-title">03 — Course &amp; Batch Selection</div>
   <div class="fields">
     ${row("Former Student of Karthikeyan Analysis Study Circle?", b.formerStudent ? (b.formerStudent === "yes" ? "Yes" : "No") : "—")}
-    ${row("Selected Batch", fmt(b.batchName || form.batchName))}
+    ${b.formerEnrollmentYear ? row("Former Enrollment Year", fmt(b.formerEnrollmentYear)) : ""}
+    ${b.formerBatchType ? row("Former Batch Enrolled", fmt(b.formerBatchType)) : ""}
+    ${b.batchName || form.batchName ? row("Assigned Batch", fmt(b.batchName || form.batchName)) : ""}
     ${row("Date of Admission", b.dateOfAdmission ? longDate(b.dateOfAdmission) : "—")}
     ${row("Fee Payment Status", b.feeStatus ? FEE_STATUS_LABEL[b.feeStatus] || b.feeStatus : "—")}
     ${b.balanceDueDate ? row("Balance Fee Payment Deadline", `${longDate(b.balanceDueDate)} (28 days from the date of admission.)`) : ""}
@@ -499,6 +507,11 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
   </div>
 </div>
 
+${is2027 ? `
+<div class="section">
+  <div class="section-title">Terms &amp; Conditions 2027</div>
+  <p>${t.agreedAllTerms ? "Accepted" : "Not accepted"} ? <a href="${termsUrl}">Open the original Terms &amp; Conditions PDF</a></p>
+</div>` : `
 <!-- 06. Declaration & Confirmation -->
 <div class="section">
   <div class="section-title">06 — Declaration &amp; Confirmation</div>
@@ -519,7 +532,7 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
       .join("")}
   </ol>
   ${isPdfV2 ? `<p style="margin-top:5px;font-size:7pt;font-weight:600;color:#0f172a;">${t.agreedAllTerms ? "☑" : "☐"} ${PDF_FINAL_DECLARATION_TEXT}</p>` : ""}
-</div>
+</div>`}
 
 <!-- Signature Section -->
 <div class="sig-row">

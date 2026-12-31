@@ -58,6 +58,12 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
     "B.Ed": form.educationalDetails?.qualifications?.bEd?.degree || "",
     "B.Ed Passing Year": form.educationalDetails?.qualifications?.bEd?.passingYear || "",
     "B.Ed Percentage": form.educationalDetails?.qualifications?.bEd?.percentage || "",
+    "M.Phil Subject": form.educationalDetails?.qualifications?.mPhil?.subject || "",
+    "M.Phil Passing Year": form.educationalDetails?.qualifications?.mPhil?.passingYear || "",
+    "M.Phil Percentage": form.educationalDetails?.qualifications?.mPhil?.percentage || "",
+    "Ph.D Subject": form.educationalDetails?.qualifications?.phd?.subject || "",
+    "Ph.D Passing Year": form.educationalDetails?.qualifications?.phd?.passingYear || "",
+    "Ph.D Percentage": form.educationalDetails?.qualifications?.phd?.percentage || "",
     "M.Phil / Ph.D": form.educationalDetails?.qualifications?.mPhilPhd?.degree || "",
     "M.Phil / Ph.D Passing Year": form.educationalDetails?.qualifications?.mPhilPhd?.passingYear || "",
     "M.Phil / Ph.D Percentage": form.educationalDetails?.qualifications?.mPhilPhd?.percentage || "",
@@ -100,6 +106,8 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
     "Batch Name": form.batchDetails?.batchName || form.batchName || "",
     "Course Name": form.courseName || form.batchDetails?.courseName || "",
     "Former Student": form.batchDetails?.formerStudent || "",
+    "Former Enrollment Year": form.batchDetails?.formerEnrollmentYear || "",
+    "Former Batch Enrolled": form.batchDetails?.formerBatchType || "",
     "Date of Admission": form.batchDetails?.dateOfAdmission || "",
     "Fee Status": FEE_STATUS_LABEL[form.batchDetails?.feeStatus || ""] || "",
     "Balance Due Date": form.batchDetails?.balanceDueDate || "",
@@ -110,6 +118,7 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
     "Batch End Date": form.batchDetails?.batchDurationEnd || "",
 
     // Terms & Conditions
+    "Terms Version": form.termsAndConditions.version || "",
     "All Terms Agreed": form.termsAndConditions.agreedAllTerms ? "Yes" : "No",
   };
 }

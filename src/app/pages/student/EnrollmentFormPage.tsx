@@ -18,21 +18,24 @@ import {
 import {
   BALANCE_FEE_DAYS,
   FEE_STATUS_LABEL,
-  PDF_DECLARATION_TERMS,
-  PDF_FINAL_DECLARATION_TEXT,
+  ADMISSION_TERMS_VERSION,
+  ADMISSION_TERMS_URL,
+  UG_DEGREES,
+  PG_DEGREES,
+  PASSING_YEARS,
+  FORMER_STUDENT_YEARS,
+  FORMER_BATCH_TYPES,
   PDF_WORK_STATUS_OPTIONS,
   balanceDueDateFor,
   longDate,
 } from "../../features/enrollment/enrollment-types";
 import type {
   EnrollmentFormDTO,
-  QualificationBlocks,
-  TermsAndConditions,
+  QualificationBlock,
 } from "../../features/enrollment/enrollment-types";
 import {
   getBatchById,
   getBatchEnrollmentConfig,
-  getOpenEnrollmentBatches,
   getScheduledEnrollmentFormById,
   computeScheduledFormStatus,
   validateEnrollmentLink,
@@ -53,6 +56,34 @@ function RequiredMark() {
   return <span className="text-slate-700 ml-0.5">*</span>;
 }
 
+const ACADEMIC_FIELDS = [
+  { key: "ug", label: "UG Degree", degrees: UG_DEGREES },
+  { key: "pg", label: "PG Degree", degrees: PG_DEGREES },
+  { key: "bEd", label: "Bachelor of Education (B.Ed)", degree: "B.Ed" },
+  { key: "mPhil", label: "M.Phil", degree: "M.Phil", hasSubject: true },
+  { key: "phd", label: "Ph.D", degree: "Ph.D", hasSubject: true },
+] as const;
+
+type AcademicKey = (typeof ACADEMIC_FIELDS)[number]["key"];
+type OptionalQualification = Exclude<AcademicKey, "ug" | "pg">;
+type YesNo = "" | "yes" | "no";
+
+function YesNoOptions({ name, value, onChange }: {
+  name: string;
+  value: YesNo;
+  onChange: (value: YesNo) => void;
+}) {
+  return <div className="flex gap-4">
+    {(["yes", "no"] as const).map((option) => (
+      <label key={option} className="flex items-center gap-2 text-sm">
+        <input type="radio" name={name} value={option} checked={value === option}
+          onChange={() => onChange(option)} />
+        {option === "yes" ? "Yes" : "No"}
+      </label>
+    ))}
+  </div>;
+}
+
 export default function PublicEnrollmentForm() {
   const params = useParams<{ token?: string; batchId?: string }>();
   const navigate = useNavigate();
@@ -68,7 +99,7 @@ export default function PublicEnrollmentForm() {
   const [scheduledFormId, setScheduledFormId] = useState<string>("");
   const [scheduledFormTitle, setScheduledFormTitle] = useState<string>("");
   const [courseName, setCourseName] = useState<string>("");
-  const [openBatches, setOpenBatches] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedBatchName, setSelectedBatchName] = useState("");
 
   // Success screen state
   const [submittedResult, setSubmittedResult] = useState<{
@@ -103,11 +134,16 @@ export default function PublicEnrollmentForm() {
   const [pincode, setPincode] = useState("");
 
   // 02 — Educational Information
-  const [qualifications, setQualifications] = useState<QualificationBlocks>({
+  const [qualifications, setQualifications] = useState<Record<AcademicKey, QualificationBlock>>({
     ug: { degree: "", passingYear: "", percentage: "" },
     pg: { degree: "", passingYear: "", percentage: "" },
     bEd: { degree: "", passingYear: "", percentage: "" },
-    mPhilPhd: { degree: "", passingYear: "", percentage: "" },
+    mPhil: { degree: "", subject: "", passingYear: "", percentage: "" },
+    phd: { degree: "", subject: "", passingYear: "", percentage: "" },
+  });
+
+  const [completed, setCompleted] = useState<Record<OptionalQualification, YesNo>>({
+    bEd: "", mPhil: "", phd: "",
   });
 
   // Employment / Work Status
@@ -118,6 +154,8 @@ export default function PublicEnrollmentForm() {
   // 03 — Course & Batch Selection
   const [formerStudent, setFormerStudent] = useState<"" | "yes" | "no">("");
   const [selectedBatchId, setSelectedBatchId] = useState("");
+  const [formerEnrollmentYear, setFormerEnrollmentYear] = useState("");
+  const [formerBatchType, setFormerBatchType] = useState("");
   const [dateOfAdmission, setDateOfAdmission] = useState(
     () => new Date().toLocaleDateString("en-CA"),
   );
@@ -129,34 +167,10 @@ export default function PublicEnrollmentForm() {
   const [transactionId, setTransactionId] = useState("");
 
   // 06 — Declaration & Confirmation
-  const [terms, setTerms] = useState<TermsAndConditions>({
-    term1: false,
-    term2: false,
-    term3: false,
-    term4: false,
-    term5: false,
-    term6: false,
-    agreedAllTerms: false,
-  });
-
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const balanceDueDate = useMemo(
     () => balanceDueDateFor(dateOfAdmission, feeStatus),
     [dateOfAdmission, feeStatus],
-  );
-
-  const selectedBatchName = useMemo(
-    () => openBatches.find((b) => b.id === selectedBatchId)?.name || "",
-    [openBatches, selectedBatchId],
-  );
-
-  const allSevenChecked = Boolean(
-    terms.term1 &&
-      terms.term2 &&
-      terms.term3 &&
-      terms.term4 &&
-      terms.term5 &&
-      terms.term6 &&
-      terms.agreedAllTerms,
   );
 
   // Resolve route (:token for per-student one-time invite, :batchId for batch / scheduled form)
@@ -167,10 +181,6 @@ export default function PublicEnrollmentForm() {
       setLoading(true);
       setError(null);
       try {
-        const batches = await getOpenEnrollmentBatches();
-        if (cancelled) return;
-        setOpenBatches(batches);
-
         if (params.token) {
           const check = await validateEnrollmentLink(params.token);
           if (cancelled) return;
@@ -192,6 +202,7 @@ export default function PublicEnrollmentForm() {
               setScheduledFormTitle(sf.formTitle);
               setCourseName(sf.courseName || "");
               setSelectedBatchId(sf.batchId);
+              setSelectedBatchName(sf.batchName || "");
               setLoading(false);
               return;
             }
@@ -223,6 +234,7 @@ export default function PublicEnrollmentForm() {
           setScheduledFormTitle(scheduledForm.formTitle);
           setCourseName(scheduledForm.courseName || "");
           setSelectedBatchId(scheduledForm.batchId);
+          setSelectedBatchName(scheduledForm.batchName || "");
           setLoading(false);
           return;
         }
@@ -249,9 +261,7 @@ export default function PublicEnrollmentForm() {
         }
         setSelectedBatchId(batch.id);
         setCourseName(cfg?.courseName || batch.name);
-        if (!batches.some((b) => b.id === batch.id)) {
-          setOpenBatches((prev) => [...prev, { id: batch.id, name: batch.name }]);
-        }
+        setSelectedBatchName(batch.name);
       } catch (err: any) {
         console.error("Failed to load enrollment form:", err);
         if (!cancelled) {
@@ -291,8 +301,8 @@ export default function PublicEnrollmentForm() {
   };
 
   const updateQual = (
-    key: keyof QualificationBlocks,
-    field: "degree" | "passingYear" | "percentage",
+    key: AcademicKey,
+    field: keyof QualificationBlock,
     value: string,
   ) => {
     setQualifications((prev) => ({
@@ -307,7 +317,8 @@ export default function PublicEnrollmentForm() {
     // 01 Personal Information
     if (!studentName.trim()) errs.push("Student Name is required.");
     if (!fatherName.trim()) errs.push("Father's Name is required.");
-    if (!mobileNo.trim()) errs.push("Mobile Number is required.");
+    if (!/^\d{10}$/.test(mobileNo)) errs.push("Mobile Number must be exactly 10 digits.");
+    if (whatsappNo && !/^\d{10}$/.test(whatsappNo)) errs.push("WhatsApp Number must be exactly 10 digits.");
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errs.push("A valid Email Address is required.");
     }
@@ -319,36 +330,26 @@ export default function PublicEnrollmentForm() {
       errs.push("PIN Code must be exactly 6 digits.");
     }
 
-    // 02 Educational Information
-    if (!qualifications.ug.degree.trim()) errs.push("UG Degree is required.");
-    if (!/^\d{4}$/.test(qualifications.ug.passingYear.trim())) {
-      errs.push("UG Passing Year must be a 4-digit year (YYYY).");
-    }
-    const ugPct = Number(qualifications.ug.percentage.trim());
-    if (
-      !qualifications.ug.percentage.trim() ||
-      !Number.isFinite(ugPct) ||
-      ugPct < 0 ||
-      ugPct > 100
-    ) {
-      errs.push("UG Percentage of Marks must be between 0 and 100.");
-    }
-
-    const optBlocks: Array<[keyof QualificationBlocks, string]> = [
-      ["pg", "PG Degree"],
-      ["bEd", "B.Ed"],
-      ["mPhilPhd", "M.Phil / Ph.D"],
-    ];
-    for (const [key, label] of optBlocks) {
-      const blk = qualifications[key];
-      if (blk.passingYear.trim() && !/^\d{4}$/.test(blk.passingYear.trim())) {
-        errs.push(`${label} Passing Year must be a 4-digit year (YYYY).`);
-      }
-      if (blk.percentage.trim()) {
-        const n = Number(blk.percentage.trim());
-        if (!Number.isFinite(n) || n < 0 || n > 100) {
-          errs.push(`${label} Percentage of Marks must be between 0 and 100.`);
+    for (const item of ACADEMIC_FIELDS) {
+      const detail = qualifications[item.key];
+      if (item.key === "pg" && !detail.degree) continue;
+      if ("degree" in item) {
+        const answer = completed[item.key as OptionalQualification];
+        if (!answer) errs.push(`Select Yes or No for ${item.label}.`);
+        if (answer !== "yes") continue;
+        if ("hasSubject" in item && !detail.subject?.trim()) {
+          errs.push(`${item.label} subject is required.`);
         }
+      } else if (!item.degrees.includes(detail.degree)) {
+        errs.push(`Select a valid ${item.label}.`);
+        continue;
+      }
+      if (!PASSING_YEARS.includes(detail.passingYear)) {
+        errs.push(`${item.label} passing year must be between 1990 and 2026.`);
+      }
+      const marks = Number(detail.percentage);
+      if (!detail.percentage.trim() || !Number.isFinite(marks) || marks < 0 || marks > 100) {
+        errs.push(`${item.label} marks must be between 0 and 100.`);
       }
     }
 
@@ -365,17 +366,12 @@ export default function PublicEnrollmentForm() {
     if (!formerStudent) {
       errs.push("Are you a former student of Karthikeyan Analysis Study Circle? is required.");
     }
-    if (!selectedBatchId) errs.push("Select Batch is required.");
-    if (!dateOfAdmission) errs.push("Date of Admission is required.");
-
-    // 06 Declaration & Confirmation
-    PDF_DECLARATION_TERMS.forEach((_, idx) => {
-      const k = `term${idx + 1}` as keyof TermsAndConditions;
-      if (!terms[k]) errs.push(`Please accept declaration term ${idx + 1}.`);
-    });
-    if (!terms.agreedAllTerms) {
-      errs.push("Please accept the final Terms and Conditions confirmation checkbox.");
+    if (formerStudent === "yes" && (!FORMER_STUDENT_YEARS.includes(formerEnrollmentYear) ||
+        !FORMER_BATCH_TYPES.includes(formerBatchType))) {
+      errs.push("Select the year and batch type of your previous enrollment.");
     }
+    if (!dateOfAdmission) errs.push("Date of Admission is required.");
+    if (!acceptedTerms) errs.push("Please accept the Terms & Conditions 2027.");
 
     return errs;
   };
@@ -405,37 +401,29 @@ export default function PublicEnrollmentForm() {
         uploadedPhotoUrl = await getDownloadURL(fileRef);
       }
 
-      const eduRecords: EnrollmentFormDTO["educationalDetails"]["records"] = [
-        {
-          tier: "UG",
-          degree: qualifications.ug.degree.trim(),
-          major: "",
-          percentage: qualifications.ug.percentage.trim(),
-          percentageOfMarks: qualifications.ug.percentage.trim(),
-          passingYear: qualifications.ug.passingYear.trim(),
-          yearOfPassing: qualifications.ug.passingYear.trim(),
-          pstm: "No",
-        },
-      ];
-      for (const [k, tier] of [
-        ["pg", "PG"],
-        ["bEd", "B.Ed"],
-        ["mPhilPhd", "M.Phil / Ph.D"],
-      ] as const) {
-        const blk = qualifications[k];
-        if (blk.degree.trim() || blk.passingYear.trim() || blk.percentage.trim()) {
-          eduRecords.push({
-            tier,
-            degree: blk.degree.trim(),
-            major: "",
-            percentage: blk.percentage.trim(),
-            percentageOfMarks: blk.percentage.trim(),
-            passingYear: blk.passingYear.trim(),
-            yearOfPassing: blk.passingYear.trim(),
-            pstm: "No",
-          });
+      const submittedQualifications = { ...qualifications };
+      for (const item of ACADEMIC_FIELDS) {
+        if ("degree" in item) {
+          const key = item.key as OptionalQualification;
+          submittedQualifications[key] = completed[key] === "yes"
+            ? { ...qualifications[key], degree: item.degree, completed: "yes" }
+            : { degree: "", passingYear: "", percentage: "", completed: "no" };
         }
       }
+      if (!qualifications.pg.degree) submittedQualifications.pg = { degree: "", passingYear: "", percentage: "" };
+      const eduRecords = ACADEMIC_FIELDS.flatMap(({ key, label }) => {
+        const detail = submittedQualifications[key];
+        return detail.degree ? [{
+          tier: key === "ug" ? "UG" : key === "pg" ? "PG" : label,
+          degree: detail.degree,
+          major: detail.subject?.trim() || "",
+          percentage: detail.percentage,
+          percentageOfMarks: detail.percentage,
+          passingYear: detail.passingYear,
+          yearOfPassing: detail.passingYear,
+          pstm: "No",
+        }] : [];
+      });
 
       const payload: EnrollmentFormDTO = {
         batchId: selectedBatchId,
@@ -467,28 +455,7 @@ export default function PublicEnrollmentForm() {
           state: "Tamil Nadu",
         },
         educationalDetails: {
-          qualifications: {
-            ug: {
-              degree: qualifications.ug.degree.trim(),
-              passingYear: qualifications.ug.passingYear.trim(),
-              percentage: qualifications.ug.percentage.trim(),
-            },
-            pg: {
-              degree: qualifications.pg.degree.trim(),
-              passingYear: qualifications.pg.passingYear.trim(),
-              percentage: qualifications.pg.percentage.trim(),
-            },
-            bEd: {
-              degree: qualifications.bEd.degree.trim(),
-              passingYear: qualifications.bEd.passingYear.trim(),
-              percentage: qualifications.bEd.percentage.trim(),
-            },
-            mPhilPhd: {
-              degree: qualifications.mPhilPhd.degree.trim(),
-              passingYear: qualifications.mPhilPhd.passingYear.trim(),
-              percentage: qualifications.mPhilPhd.percentage.trim(),
-            },
-          },
+          qualifications: submittedQualifications,
           records: eduRecords,
         },
         demographicDetails: {
@@ -504,6 +471,8 @@ export default function PublicEnrollmentForm() {
           batchName: selectedBatchName,
           courseName: courseName || selectedBatchName,
           formerStudent,
+          formerEnrollmentYear: formerStudent === "yes" ? formerEnrollmentYear : "",
+          formerBatchType: formerStudent === "yes" ? formerBatchType : "",
           dateOfAdmission,
           feeStatus,
           balanceDueDate,
@@ -511,9 +480,7 @@ export default function PublicEnrollmentForm() {
           modeOfTransaction: modeOfTransaction.trim(),
           transactionId: transactionId.trim(),
         },
-        termsAndConditions: terms,
-        declarationTerms: PDF_DECLARATION_TERMS,
-        declarationText: PDF_DECLARATION_TERMS.join("\n"),
+        termsAndConditions: { agreedAllTerms: acceptedTerms, version: ADMISSION_TERMS_VERSION },
       };
 
       const res = await submitBatchEnrollment(payload);
@@ -670,7 +637,7 @@ export default function PublicEnrollmentForm() {
                   status: "submitted",
                   approvalStatus: "pending",
                   submittedBy: submittedResult.fullPayload.personalDetails.email,
-                  formVersion: "pdf-v2",
+                  formVersion: "pdf-2027",
                   portalUsername: submittedResult.username,
                   studentId: submittedResult.studentId,
                   otherDetails: submittedResult.fullPayload.demographicDetails,
@@ -774,7 +741,7 @@ export default function PublicEnrollmentForm() {
                   className={INPUT_CLS}
                   placeholder="Enter full name"
                   value={studentName}
-                  onChange={(e) => setStudentName(e.target.value)}
+                  onChange={(e) => setStudentName(e.target.value.toUpperCase())}
                 />
               </div>
 
@@ -788,7 +755,7 @@ export default function PublicEnrollmentForm() {
                   className={INPUT_CLS}
                   placeholder="Enter father's name"
                   value={fatherName}
-                  onChange={(e) => setFatherName(e.target.value)}
+                  onChange={(e) => setFatherName(e.target.value.toUpperCase())}
                 />
               </div>
 
@@ -833,10 +800,11 @@ export default function PublicEnrollmentForm() {
                 <input
                   id="mobileNo"
                   type="tel"
+                  inputMode="numeric"
                   className={INPUT_CLS}
                   placeholder="Enter mobile number"
                   value={mobileNo}
-                  onChange={(e) => setMobileNo(e.target.value)}
+                  onChange={(e) => setMobileNo(e.target.value.replace(/\D/g, "").slice(0, 10))}
                 />
               </div>
 
@@ -847,10 +815,11 @@ export default function PublicEnrollmentForm() {
                 <input
                   id="whatsappNo"
                   type="tel"
+                  inputMode="numeric"
                   className={INPUT_CLS}
                   placeholder="Enter WhatsApp number"
                   value={whatsappNo}
-                  onChange={(e) => setWhatsappNo(e.target.value)}
+                  onChange={(e) => setWhatsappNo(e.target.value.replace(/\D/g, "").slice(0, 10))}
                 />
               </div>
 
@@ -1009,97 +978,52 @@ export default function PublicEnrollmentForm() {
                 </p>
               </div>
 
-              {(
-                [
-                  {
-                    key: "ug",
-                    label: "UG Degree",
-                    placeholder: "Enter UG Degree",
-                    required: true,
-                  },
-                  {
-                    key: "pg",
-                    label: "PG Degree",
-                    placeholder: "Enter PG Degree",
-                    required: false,
-                  },
-                  {
-                    key: "bEd",
-                    label: "Bachelor of Education (B.Ed)",
-                    placeholder: "Enter B.Ed qualification",
-                    required: false,
-                  },
-                  {
-                    key: "mPhilPhd",
-                    label: "M.Phil / Ph.D",
-                    placeholder: "Enter M.Phil / Ph.D qualification",
-                    required: false,
-                  },
-                ] as const
-              ).map((blk) => (
-                <div
-                  key={blk.key}
-                  className="space-y-3 pb-5 border-b border-slate-100 last:border-b-0 last:pb-0"
-                >
-                  <div>
-                    <label htmlFor={`${blk.key}-degree`} className={LABEL_CLS}>
-                      {blk.label}
-                      {blk.required && <RequiredMark />}
-                    </label>
-                    <input
-                      id={`${blk.key}-degree`}
-                      type="text"
-                      className={INPUT_CLS}
-                      placeholder={blk.placeholder}
-                      value={qualifications[blk.key].degree}
-                      onChange={(e) => updateQual(blk.key, "degree", e.target.value)}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label htmlFor={`${blk.key}-year`} className={LABEL_CLS}>
-                        Passing Year
-                        {blk.required && <RequiredMark />}
-                      </label>
-                      <input
-                        id={`${blk.key}-year`}
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={4}
-                        className={INPUT_CLS}
-                        placeholder="YYYY"
-                        value={qualifications[blk.key].passingYear}
-                        onChange={(e) =>
-                          updateQual(
-                            blk.key,
-                            "passingYear",
-                            e.target.value.replace(/\D/g, "").slice(0, 4),
-                          )
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor={`${blk.key}-pct`} className={LABEL_CLS}>
-                        Percentage of Marks
-                        {blk.required && <RequiredMark />}
-                      </label>
-                      <input
-                        id={`${blk.key}-pct`}
-                        type="number"
-                        step="any"
-                        min={0}
-                        max={100}
-                        className={INPUT_CLS}
-                        placeholder="Enter percentage"
-                        value={qualifications[blk.key].percentage}
-                        onChange={(e) =>
-                          updateQual(blk.key, "percentage", e.target.value)
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
+              {ACADEMIC_FIELDS.map((item) => {
+                const detail = qualifications[item.key];
+                const optional = "degree" in item;
+                const answer = optional ? completed[item.key as OptionalQualification] : "";
+                const showDetails = optional ? answer === "yes" : item.key === "ug" || !!detail.degree;
+                return (
+                  <fieldset key={item.key} className="space-y-3 border-b border-slate-100 pb-5 last:border-b-0">
+                    <legend className={LABEL_CLS}>{item.label}{item.key !== "pg" && <RequiredMark />}</legend>
+                    {optional ? (
+                      <YesNoOptions name={item.key} value={answer} onChange={(value) =>
+                        setCompleted((previous) => ({ ...previous, [item.key]: value }))} />
+                    ) : (
+                      <select aria-label={item.label} id={`${item.key}-degree`} className={SELECT_CLS}
+                        value={detail.degree} onChange={(e) => updateQual(item.key, "degree", e.target.value)}>
+                        <option value="">Select {item.label}</option>
+                        {item.degrees.map((degree) => <option key={degree}>{degree}</option>)}
+                      </select>
+                    )}
+                    {showDetails && (
+                      <>
+                        {"hasSubject" in item && <div>
+                          <label htmlFor={`${item.key}-subject`} className={LABEL_CLS}>Subject <RequiredMark /></label>
+                          <input id={`${item.key}-subject`} className={INPUT_CLS} value={detail.subject}
+                            onChange={(e) => updateQual(item.key, "subject", e.target.value)} />
+                        </div>}
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor={`${item.key}-year`} className={LABEL_CLS}>Passing Year <RequiredMark /></label>
+                            <select id={`${item.key}-year`} className={SELECT_CLS} value={detail.passingYear}
+                              onChange={(e) => updateQual(item.key, "passingYear", e.target.value)}>
+                              <option value="">Select year</option>
+                              {PASSING_YEARS.map((year) => <option key={year}>{year}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor={`${item.key}-pct`} className={LABEL_CLS}>Percentage of Marks <RequiredMark /></label>
+                            <input id={`${item.key}-pct`} type="number" step="any" min={0} max={100}
+                              className={INPUT_CLS} placeholder="Enter percentage" value={detail.percentage}
+                              onChange={(e) => updateQual(item.key, "percentage", e.target.value)} />
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </fieldset>
+                );
+              })}
             </section>
 
             <hr className="border-slate-200" />
@@ -1172,7 +1096,7 @@ export default function PublicEnrollmentForm() {
             {/* ── 03 — Course & Batch Selection ── */}
             <section className="space-y-4">
               <div className="space-y-2">
-                <h2 className={SECTION_HEAD_CLS}>03 — Course &amp; Batch Selection</h2>
+                <h2 className={SECTION_HEAD_CLS}>03 — Course Enrollment</h2>
                 <span className={BADGE_CLS}>COURSE ENROLLMENT</span>
               </div>
 
@@ -1201,24 +1125,26 @@ export default function PublicEnrollmentForm() {
                 </div>
               </fieldset>
 
-              <div>
-                <label htmlFor="selectBatch" className={LABEL_CLS}>
-                  Select Batch <RequiredMark />
-                </label>
-                <select
-                  id="selectBatch"
-                  className={SELECT_CLS}
-                  value={selectedBatchId}
-                  onChange={(e) => setSelectedBatchId(e.target.value)}
-                >
-                  <option value="">Select a batch...</option>
-                  {openBatches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {formerStudent === "yes" && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="formerEnrollmentYear" className={LABEL_CLS}>Previous enrollment year <RequiredMark /></label>
+                    <select id="formerEnrollmentYear" className={SELECT_CLS} value={formerEnrollmentYear}
+                      onChange={(e) => setFormerEnrollmentYear(e.target.value)}>
+                      <option value="">Select year</option>
+                      {FORMER_STUDENT_YEARS.map((year) => <option key={year}>{year}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="formerBatchType" className={LABEL_CLS}>Batch Enrolled <RequiredMark /></label>
+                    <select id="formerBatchType" className={SELECT_CLS} value={formerBatchType}
+                      onChange={(e) => setFormerBatchType(e.target.value)}>
+                      <option value="">Select previous batch type</option>
+                      {FORMER_BATCH_TYPES.map((type) => <option key={type}>{type}</option>)}
+                    </select>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label htmlFor="dateOfAdmission" className={LABEL_CLS}>
@@ -1325,58 +1251,30 @@ export default function PublicEnrollmentForm() {
 
             {/* ── 06 — Declaration & Confirmation ── */}
             <section className="space-y-4">
-              <h2 className={SECTION_HEAD_CLS}>06 — Declaration &amp; Confirmation</h2>
-              <p className="text-xs font-semibold text-slate-700">
-                Please read and accept each term individually:
-              </p>
-
-              <div className="divide-y divide-slate-100 border-b border-slate-200">
-                {PDF_DECLARATION_TERMS.map((text, idx) => {
-                  const key = `term${idx + 1}` as keyof TermsAndConditions;
-                  const checked = Boolean(terms[key]);
-                  return (
-                    <label
-                      key={key}
-                      className="flex items-start gap-3 py-3 cursor-pointer select-none text-xs sm:text-sm text-slate-700"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setTerms((prev) => ({ ...prev, [key]: e.target.checked }))
-                        }
-                        className="mt-0.5 w-4 h-4 rounded-full accent-slate-900 shrink-0"
-                      />
-                      <span>
-                        {idx + 1}. {text}
-                      </span>
-                    </label>
-                  );
-                })}
+              <h2 className={SECTION_HEAD_CLS}>Terms &amp; Conditions 2027</h2>
+              <a href={ADMISSION_TERMS_URL} target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 underline">
+                <Download className="h-4 w-4" /> Open the original Terms &amp; Conditions PDF
+              </a>
+              <div className="overflow-hidden rounded-xl border border-slate-200">
+                {[1, 2, 3].map((page) => (
+                  <img key={page} src={`/admission-terms/2027/page-${page}.png`}
+                    alt={`Terms & Conditions 2027, page ${page} of 3`} className="block w-full" loading="lazy" />
+                ))}
               </div>
-
-              <label className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer select-none text-xs sm:text-sm font-medium text-slate-800">
-                <input
-                  type="checkbox"
-                  checked={Boolean(terms.agreedAllTerms)}
-                  onChange={(e) =>
-                    setTerms((prev) => ({
-                      ...prev,
-                      agreedAllTerms: e.target.checked,
-                    }))
-                  }
-                  className="mt-0.5 w-4 h-4 accent-slate-900 shrink-0"
-                />
-                <span>{PDF_FINAL_DECLARATION_TEXT}</span>
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm">
+                <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  className="mt-1 h-4 w-4 accent-emerald-700" />
+                I have read and accept the Terms &amp; Conditions 2027.
               </label>
 
               <div className="pt-2 space-y-2.5">
                 <p className="text-xs font-bold text-slate-800">Final Submission</p>
                 <button
                   type="submit"
-                  disabled={submitting || !allSevenChecked}
+                  disabled={submitting || !acceptedTerms}
                   className={`w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-full text-sm font-bold tracking-wide text-white transition ${
-                    allSevenChecked && !submitting
+                    acceptedTerms && !submitting
                       ? "bg-emerald-700 hover:bg-emerald-800 cursor-pointer"
                       : "bg-emerald-700/50 cursor-not-allowed"
                   }`}

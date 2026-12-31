@@ -1,5 +1,14 @@
 import { Timestamp } from "firebase/firestore";
 
+export const ADMISSION_TERMS_VERSION = "2027";
+export const ADMISSION_TERMS_URL = "/admission-terms/2027/terms-and-conditions.pdf";
+export const UG_DEGREES = ["B.Sc Mathematics", "B.Sc Statistics", "B.A Economics"];
+export const PG_DEGREES = ["M.Sc Mathematics", "M.Sc Statistics", "M.A Economics"];
+export const PASSING_YEARS = Array.from({ length: 37 }, (_, index) => String(2026 - index));
+export const FORMER_STUDENT_YEARS = ["2021", "2022", "2023", "2024", "2025", "2026"];
+export const FORMER_BATCH_TYPES = ["Online Course", "Test Batch"];
+
+
 // ─────────────────────────────────────────────────────────────
 // PDF SPECIFICATION CONSTANTS
 // ─────────────────────────────────────────────────────────────
@@ -103,6 +112,8 @@ export interface AddressDetails {
 export type AllowedDegree = "BSc" | "BA" | "MSc" | "MA" | "MPhil" | "PhD";
 
 export interface QualificationBlock {
+  subject?: string;
+  completed?: "yes" | "no";
   degree: string;
   passingYear: string;
   percentage: string;
@@ -112,7 +123,9 @@ export interface QualificationBlocks {
   ug: QualificationBlock;
   pg: QualificationBlock;
   bEd: QualificationBlock;
-  mPhilPhd: QualificationBlock;
+  mPhilPhd?: QualificationBlock;
+  mPhil?: QualificationBlock;
+  phd?: QualificationBlock;
 }
 
 export interface EducationRecord {
@@ -177,6 +190,8 @@ export interface BatchDetails {
     | string;
   transactionId?: string;
   formerStudent?: "yes" | "no" | "";
+  formerEnrollmentYear?: string;
+  formerBatchType?: string;
   dateOfAdmission?: string; // YYYY-MM-DD
   feeStatus?: "full" | "half" | "";
   balanceDueDate?: string; // YYYY-MM-DD, only when feeStatus === "half"
@@ -210,6 +225,7 @@ export function longDate(iso?: string): string {
 // SECTION 06: DECLARATION & CONFIRMATION
 // ─────────────────────────────────────────────────────────────
 export interface TermsAndConditions {
+  version?: string;
   agreedAllTerms: boolean;
   term1?: boolean;
   term2?: boolean;

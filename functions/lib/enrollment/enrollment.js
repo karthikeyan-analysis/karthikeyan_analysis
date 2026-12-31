@@ -48,13 +48,16 @@ const WORK_STATUSES = [
     "Homemaker",
     "Full Time Aspirant",
 ];
-const REQUIRED_TERM_KEYS = [
-    "term1",
-    "term2",
-    "term3",
-    "term4",
-    "term5",
-    "term6",
+const ADMISSION_TERMS_VERSION = "2027";
+const UG_DEGREES = ["B.Sc Mathematics", "B.Sc Statistics", "B.A Economics"];
+const PG_DEGREES = ["M.Sc Mathematics", "M.Sc Statistics", "M.A Economics"];
+const FORMER_BATCH_TYPES = ["Online Course", "Test Batch"];
+const ACADEMIC_FIELDS = [
+    ["ug", "UG", ""],
+    ["pg", "PG", ""],
+    ["bEd", "B.Ed", "B.Ed"],
+    ["mPhil", "M.Phil", "M.Phil"],
+    ["phd", "Ph.D", "Ph.D"],
 ];
 function str(val) {
     return typeof val === "string" ? val.trim() : "";
@@ -82,8 +85,8 @@ function validateYear(year, label, required, errors) {
             errors.push(`${label} is required.`);
         return;
     }
-    if (!/^\d{4}$/.test(year)) {
-        errors.push(`${label} must be a 4-digit year (YYYY).`);
+    if (!/^\d{4}$/.test(year) || Number(year) < 1990 || Number(year) > 2026) {
+        errors.push(`${label} must be between 1990 and 2026.`);
     }
 }
 function validatePercentage(pct, label, required, errors) {
@@ -251,8 +254,8 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
     const d = payload.demographicDetails || {};
     const b = payload.batchDetails || {};
     const t = payload.termsAndConditions || {};
-    const studentName = str(p.studentName || p.candidateName);
-    const fatherName = str(p.fatherName);
+    const studentName = str(p.studentName || p.candidateName).toUpperCase();
+    const fatherName = str(p.fatherName).toUpperCase();
     const dateOfBirth = str(d.dateOfBirth || p.dateOfBirth);
     const gender = str(p.gender) || "Male";
     const mobileNo = str(p.mobileNo);
@@ -264,24 +267,15 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
     const city = str(a.city || a.taluk);
     const district = str(a.district);
     const pincode = str(a.pincode);
-    // Educational qualifications (new 4-block structure)
     const quals = ed.qualifications || {};
-    const ugDegree = str(quals.ug?.degree);
-    const ugPassingYear = str(quals.ug?.passingYear);
-    const ugPercentage = str(quals.ug?.percentage);
-    const pgDegree = str(quals.pg?.degree);
-    const pgPassingYear = str(quals.pg?.passingYear);
-    const pgPercentage = str(quals.pg?.percentage);
-    const bedDegree = str(quals.bEd?.degree);
-    const bedPassingYear = str(quals.bEd?.passingYear);
-    const bedPercentage = str(quals.bEd?.percentage);
-    const mphilDegree = str(quals.mPhilPhd?.degree);
-    const mphilPassingYear = str(quals.mPhilPhd?.passingYear);
-    const mphilPercentage = str(quals.mPhilPhd?.percentage);
+    const qualifications = {};
+    const eduRecords = [];
     const workStatus = str(d.workStatus);
     const postName = str(d.postName);
     const departmentName = str(d.departmentName);
     const formerStudent = str(b.formerStudent);
+    const formerEnrollmentYear = formerStudent === "yes" ? str(b.formerEnrollmentYear) : "";
+    const formerBatchType = formerStudent === "yes" ? str(b.formerBatchType) : "";
     const batchId = str(payload.batchId);
     const dateOfAdmission = str(b.dateOfAdmission);
     const feeStatus = str(b.feeStatus); // optional: "", "full", "half"
@@ -294,8 +288,10 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
         errors.push("Student Name is required.");
     if (!fatherName)
         errors.push("Father's Name is required.");
-    if (!mobileNo)
-        errors.push("Mobile Number is required.");
+    if (!/^\d{10}$/.test(mobileNo))
+        errors.push("Mobile Number must be exactly 10 digits.");
+    if (whatsappNo && !/^\d{10}$/.test(whatsappNo))
+        errors.push("WhatsApp Number must be exactly 10 digits.");
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         errors.push("A valid Email Address is required.");
     }
@@ -310,17 +306,37 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
     if (!/^\d{6}$/.test(pincode)) {
         errors.push("PIN Code must be exactly 6 digits.");
     }
-    // 02 Educational Information
-    if (!ugDegree)
-        errors.push("UG Degree is required.");
-    validateYear(ugPassingYear, "UG Passing Year", true, errors);
-    validatePercentage(ugPercentage, "UG Percentage of Marks", true, errors);
-    validateYear(pgPassingYear, "PG Passing Year", false, errors);
-    validatePercentage(pgPercentage, "PG Percentage of Marks", false, errors);
-    validateYear(bedPassingYear, "B.Ed Passing Year", false, errors);
-    validatePercentage(bedPercentage, "B.Ed Percentage of Marks", false, errors);
-    validateYear(mphilPassingYear, "M.Phil / Ph.D Passing Year", false, errors);
-    validatePercentage(mphilPercentage, "M.Phil / Ph.D Percentage of Marks", false, errors);
+    for (const [key, label, fixedDegree] of ACADEMIC_FIELDS) {
+        const detail = quals[key] || {};
+        const completed = fixedDegree ? str(detail.completed) : "";
+        if (fixedDegree && completed !== "yes" && completed !== "no") {
+            errors.push(`Select Yes or No for ${label}.`);
+        }
+        const degree = fixedDegree ? (completed === "yes" ? fixedDegree : "") : str(detail.degree);
+        const passingYear = degree ? str(detail.passingYear) : "";
+        const percentage = degree ? str(detail.percentage) : "";
+        const subject = degree && (key === "mPhil" || key === "phd") ? str(detail.subject) : "";
+        if (key === "ug" && !UG_DEGREES.includes(degree))
+            errors.push("Select a valid UG Degree.");
+        if (key === "pg" && degree && !PG_DEGREES.includes(degree))
+            errors.push("Select a valid PG Degree.");
+        if (degree && (key === "mPhil" || key === "phd") && !subject) {
+            errors.push(`${label} subject is required.`);
+        }
+        if (degree) {
+            validateYear(passingYear, `${label} Passing Year`, true, errors);
+            validatePercentage(percentage, `${label} Percentage of Marks`, true, errors);
+            eduRecords.push({
+                tier: label, degree, major: subject, percentage, percentageOfMarks: percentage,
+                passingYear, yearOfPassing: passingYear, pstm: "No",
+            });
+        }
+        qualifications[key] = {
+            degree, passingYear, percentage,
+            ...(fixedDegree ? { completed } : {}),
+            ...(subject ? { subject } : {}),
+        };
+    }
     // Employment / Work Status
     if (!WORK_STATUSES.includes(workStatus)) {
         errors.push("Current Work Status is required.");
@@ -335,82 +351,32 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
     if (formerStudent !== "yes" && formerStudent !== "no") {
         errors.push("Please answer whether you are a former student.");
     }
-    if (!batchId)
-        errors.push("Select Batch is required.");
+    if (formerStudent === "yes" &&
+        (!/^202[1-6]$/.test(formerEnrollmentYear) || !FORMER_BATCH_TYPES.includes(formerBatchType))) {
+        errors.push("Select the correct former student year and batch type.");
+    }
     if (!dateOfAdmission || !isValidIsoDate(dateOfAdmission)) {
         errors.push("Date of Admission is required.");
     }
     if (feeStatus && feeStatus !== "full" && feeStatus !== "half") {
         errors.push("Invalid Fee Payment Status.");
     }
-    // 06 Declaration & Confirmation
-    for (const k of REQUIRED_TERM_KEYS) {
-        if (t[k] !== true) {
-            errors.push(`Please accept term ${k.replace("term", "")}.`);
-        }
-    }
-    if (t.agreedAllTerms !== true) {
-        errors.push("Please accept the final Declaration & Terms and Conditions checkbox.");
+    if (t.agreedAllTerms !== true || t.version !== ADMISSION_TERMS_VERSION) {
+        errors.push("Please accept the Terms & Conditions 2027.");
     }
     if (errors.length > 0) {
         throw new https_1.HttpsError("invalid-argument", errors.join(" "));
     }
     const db = admin.firestore();
     const balanceDueDate = computeBalanceDueDate(dateOfAdmission, feeStatus);
-    // Build records array for legacy admin/PDF/Excel compatibility
-    const eduRecords = [
-        {
-            tier: "UG",
-            degree: ugDegree,
-            major: "",
-            percentage: ugPercentage,
-            percentageOfMarks: ugPercentage,
-            passingYear: ugPassingYear,
-            yearOfPassing: ugPassingYear,
-            pstm: "No",
-        },
-    ];
-    if (pgDegree || pgPassingYear || pgPercentage) {
-        eduRecords.push({
-            tier: "PG",
-            degree: pgDegree,
-            major: "",
-            percentage: pgPercentage,
-            percentageOfMarks: pgPercentage,
-            passingYear: pgPassingYear,
-            yearOfPassing: pgPassingYear,
-            pstm: "No",
-        });
+    let batchName = "";
+    if (batchId) {
+        const batchSnap = await db.collection("batches").doc(batchId).get();
+        if (!batchSnap.exists) {
+            throw new https_1.HttpsError("not-found", "Selected batch was not found.");
+        }
+        batchName = str(batchSnap.data()?.name);
     }
-    if (bedDegree || bedPassingYear || bedPercentage) {
-        eduRecords.push({
-            tier: "B.Ed",
-            degree: bedDegree,
-            major: "",
-            percentage: bedPercentage,
-            percentageOfMarks: bedPercentage,
-            passingYear: bedPassingYear,
-            yearOfPassing: bedPassingYear,
-            pstm: "No",
-        });
-    }
-    if (mphilDegree || mphilPassingYear || mphilPercentage) {
-        eduRecords.push({
-            tier: "M.Phil / Ph.D",
-            degree: mphilDegree,
-            major: "",
-            percentage: mphilPercentage,
-            percentageOfMarks: mphilPercentage,
-            passingYear: mphilPassingYear,
-            yearOfPassing: mphilPassingYear,
-            pstm: "No",
-        });
-    }
-    const batchSnap = await db.collection("batches").doc(batchId).get();
-    if (!batchSnap.exists) {
-        throw new https_1.HttpsError("not-found", "Selected batch was not found.");
-    }
-    const batchName = str(batchSnap.data()?.name) || str(payload.batchName);
     const year = new Date().getFullYear();
     const formRef = db.collection("enrollmentForms").doc();
     const password = generateReadablePassword();
@@ -504,7 +470,7 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
             // Never write plaintext portalPassword
             studentId,
             inviteToken: inviteToken || "",
-            formVersion: "pdf-v2",
+            formVersion: "pdf-2027",
             personalDetails: {
                 studentName,
                 candidateName: studentName,
@@ -527,28 +493,7 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
                 state: str(a.state) || "Tamil Nadu",
             },
             educationalDetails: {
-                qualifications: {
-                    ug: {
-                        degree: ugDegree,
-                        passingYear: ugPassingYear,
-                        percentage: ugPercentage,
-                    },
-                    pg: {
-                        degree: pgDegree,
-                        passingYear: pgPassingYear,
-                        percentage: pgPercentage,
-                    },
-                    bEd: {
-                        degree: bedDegree,
-                        passingYear: bedPassingYear,
-                        percentage: bedPercentage,
-                    },
-                    mPhilPhd: {
-                        degree: mphilDegree,
-                        passingYear: mphilPassingYear,
-                        percentage: mphilPercentage,
-                    },
-                },
+                qualifications,
                 records: eduRecords,
             },
             demographicDetails: {
@@ -571,6 +516,8 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
                 batchName,
                 courseName: str(payload.courseName) || batchName,
                 formerStudent,
+                formerEnrollmentYear,
+                formerBatchType,
                 dateOfAdmission,
                 feeStatus,
                 balanceDueDate,
@@ -578,19 +525,7 @@ exports.submitEnrollmentApplication = (0, https_1.onCall)({ cors: true, invoker:
                 modeOfTransaction,
                 transactionId,
             },
-            termsAndConditions: {
-                term1: true,
-                term2: true,
-                term3: true,
-                term4: true,
-                term5: true,
-                term6: true,
-                agreedAllTerms: true,
-            },
-            declarationTerms: Array.isArray(payload.declarationTerms)
-                ? payload.declarationTerms.map((x) => str(x)).filter(Boolean)
-                : [],
-            declarationText: str(payload.declarationText),
+            termsAndConditions: { agreedAllTerms: true, version: ADMISSION_TERMS_VERSION },
             createdAt: now,
             updatedAt: now,
         };
@@ -652,7 +587,16 @@ exports.approveEnrollmentApplication = (0, https_1.onCall)({ cors: true }, async
     const portalUsername = str(form.portalUsername).toLowerCase();
     const portalPasswordHash = str(form.portalPasswordHash) ||
         (form.portalPassword ? (0, passwordHash_1.hashPassword)(String(form.portalPassword)) : "");
-    const targetBatchId = str(form.batchId);
+    const existingBatchId = str(form.batchId);
+    const targetBatchId = existingBatchId || str(request.data?.batchId);
+    if (!targetBatchId) {
+        throw new https_1.HttpsError("failed-precondition", "Assign a batch before approving this application.");
+    }
+    const targetBatch = await db.collection("batches").doc(targetBatchId).get();
+    if (!targetBatch.exists)
+        throw new https_1.HttpsError("not-found", "The assigned batch was not found.");
+    const targetBatchName = str(targetBatch.data()?.name) || targetBatchId;
+    const courseName = str(form.courseName || b.courseName) || targetBatchName;
     const nowIso = new Date().toISOString();
     const adminEmail = str(request.auth.token?.email) || request.auth.uid;
     const studentSnap = await db
@@ -678,9 +622,11 @@ exports.approveEnrollmentApplication = (0, https_1.onCall)({ cors: true }, async
         postName: str(d.postName),
         departmentName: str(d.departmentName),
         formerStudent: str(b.formerStudent),
+        formerEnrollmentYear: str(b.formerEnrollmentYear),
+        formerBatchType: str(b.formerBatchType),
         feeStatus: str(b.feeStatus),
         balanceDueDate: str(b.balanceDueDate),
-        course: str(form.courseName || b.courseName || form.batchName),
+        course: courseName,
         enrolledDate: str(b.dateOfAdmission) || nowIso.slice(0, 10),
         qualifications: ed.qualifications || null,
         educationRecords: Array.isArray(ed.records) ? ed.records : [],
@@ -739,6 +685,11 @@ exports.approveEnrollmentApplication = (0, https_1.onCall)({ cors: true }, async
         });
     }
     batch.update(formRef, {
+        batchId: targetBatchId,
+        batchName: targetBatchName,
+        courseName,
+        "batchDetails.batchName": targetBatchName,
+        "batchDetails.courseName": courseName,
         status: "approved",
         approvalStatus: "approved",
         approvedAt: nowIso,

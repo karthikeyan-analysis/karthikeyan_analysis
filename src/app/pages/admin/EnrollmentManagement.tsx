@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { useAuth } from "../../context/AuthContext";
 import { useData } from "../../context/DataContext";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -111,7 +110,6 @@ interface ScheduledFormModalState {
 }
 
 export default function EnrollmentManagement() {
-  const { user } = useAuth();
   const { batches } = useData();
   const location = useLocation();
   const navigate = useNavigate();
@@ -501,24 +499,29 @@ export default function EnrollmentManagement() {
   };
 
   // Approve Application
-  const handleApprove = async (formId: string) => {
-    if (
-      !window.confirm(
-        "Approve this student application? This will create their student portal account and enable Google/Username login.",
-      )
-    ) {
+  const [approvalFormId, setApprovalFormId] = useState("");
+  const [approvalBatchId, setApprovalBatchId] = useState("");
+  const handleApprove = async (formId: string, assignedBatchId?: string) => {
+    const form = forms.find((entry) => entry.id === formId);
+    const batchId = form?.batchId || assignedBatchId;
+    if (!batchId) {
+      setApprovalBatchId("");
+      setApprovalFormId(formId);
       return;
     }
+    if (!assignedBatchId && !window.confirm("Approve this application and activate the student account?")) return;
     setActionLoadingId(formId);
     try {
-      await approveStudentEnrollment(formId, user?.email || "admin");
-      setForms((prev) =>
-        prev.map((f) =>
-          f.id === formId
-            ? { ...f, status: "approved", approvalStatus: "approved" }
-            : f,
-        ),
-      );
+      await approveStudentEnrollment(formId, batchId);
+      const batchName = batches.find((batch) => batch.id === batchId)?.name || form?.batchName || batchId;
+      setForms((previous) => previous.map((entry) =>
+        entry.id === formId ? {
+          ...entry, batchId, batchName, status: "approved", approvalStatus: "approved",
+          courseName: entry.courseName || batchName,
+          batchDetails: { ...entry.batchDetails, batchName, courseName: entry.courseName || batchName },
+        } : entry,
+      ));
+      setApprovalFormId("");
     } catch (err: any) {
       console.error("Approve failed:", err);
       alert(err?.message || "Failed to approve student enrollment.");
@@ -768,7 +771,7 @@ export default function EnrollmentManagement() {
                 One-Time Student Admission Link (Expires in 10 Minutes)
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Generate a single-use link for one student. The student selects their batch on the admission form.
+                Generate a single-use link for one student. Assign the student?s batch when you approve the admission.
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -1605,6 +1608,28 @@ export default function EnrollmentManagement() {
       </Card>
 
       {/* CREATE / EDIT SCHEDULED FORM MODAL */}
+      <Dialog open={!!approvalFormId} onOpenChange={(open) => {
+        if (!open && actionLoadingId !== approvalFormId) setApprovalFormId("");
+      }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Assign batch and approve admission</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <label htmlFor="approval-batch" className="block text-sm font-semibold">Student's batch</label>
+            <select id="approval-batch" value={approvalBatchId}
+              onChange={(e) => setApprovalBatchId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 p-2">
+              <option value="">Select a batch</option>
+              {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}
+            </select>
+            {!batches.length && <p className="text-sm">Create a batch before approving the application.</p>}
+            <Button disabled={!approvalBatchId || !!actionLoadingId}
+              onClick={() => void handleApprove(approvalFormId, approvalBatchId)}>
+              Approve &amp; Activate Account
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={showFormModal} onOpenChange={setShowFormModal}>
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>

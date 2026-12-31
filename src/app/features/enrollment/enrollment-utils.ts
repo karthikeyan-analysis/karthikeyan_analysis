@@ -643,13 +643,13 @@ export async function submitBatchEnrollment(data: EnrollmentFormDTO): Promise<{
 /** Server-side: approve enrollment application & populate student record for dashboard. */
 export async function approveStudentEnrollment(
   formId: string,
-  _adminEmail: string = "admin",
+  batchId?: string,
 ): Promise<{ studentDocId: string; status: string }> {
-  const fn = httpsCallable<{ formId: string }, { studentDocId: string; status: string }>(
+  const fn = httpsCallable<{ formId: string; batchId?: string }, { studentDocId: string; status: string }>(
     functions,
     "approveEnrollmentApplication",
   );
-  const res = await fn({ formId });
+  const res = await fn({ formId, ...(batchId ? { batchId } : {}) });
   return res.data;
 }
 

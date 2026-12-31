@@ -1556,6 +1556,8 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
                     ["PG Degree", ed.qualifications.pg],
                     ["Bachelor of Education (B.Ed)", ed.qualifications.bEd],
                     ["M.Phil / Ph.D", ed.qualifications.mPhilPhd],
+                    ["M.Phil", ed.qualifications.mPhil],
+                    ["Ph.D", ed.qualifications.phd],
                   ] as const
                 )
                   .filter(([, q]) => q && (q.degree || q.passingYear || q.percentage))
@@ -1673,6 +1675,18 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
               </span>
             </div>
           )}
+          {form.batchDetails?.formerEnrollmentYear && <div>
+            <span className="text-xs text-slate-500">Former enrollment year</span>
+            <p>{form.batchDetails.formerEnrollmentYear}</p>
+          </div>}
+          {form.batchDetails?.formerBatchType && <div>
+            <span className="text-xs text-slate-500">Former batch enrolled</span>
+            <p>{form.batchDetails.formerBatchType}</p>
+          </div>}
+          {form.termsAndConditions?.version === "2027" && <div>
+            <span className="text-xs text-slate-500">Terms &amp; Conditions 2027</span>
+            <p>{form.termsAndConditions.agreedAllTerms ? "Accepted" : "Not accepted"}</p>
+          </div>}
           {form.batchDetails?.dateOfAdmission && (
             <div>
               <span className="text-slate-500">Date of Admission:</span>{" "}
