@@ -47,6 +47,7 @@ import {
   Monitor,
   RotateCcw,
   KeyRound,
+  Shield,
   Copy,
   CheckCheck,
   Eye,
@@ -79,6 +80,7 @@ import {
   studentBelongsToBatch,
   studentHasNoBatch,
 } from "../../features/students/studentBatchUtils";
+import { StudentIpSecurityDialog } from "../../components/security/StudentIpSecurityDialog";
 import { db } from "../../../config/firebase";
 import { doc, updateDoc } from "firebase/firestore";
 
@@ -470,6 +472,8 @@ export default function StudentManagement() {
   const [credDialogStudent, setCredDialogStudent] = useState<Student | null>(
     null,
   );
+  // IP security dialog state
+  const [ipDialogStudent, setIpDialogStudent] = useState<Student | null>(null);
 
   const handleResetDevice = async (studentId: string) => {
     if (
@@ -1880,6 +1884,7 @@ export default function StudentManagement() {
                     onResetDevice={() => handleResetDevice(student.id)}
                     isResettingDevice={resettingDeviceIds.has(student.id)}
                     onPortalCredentials={setCredDialogStudent}
+                    onIpSecurity={setIpDialogStudent}
                   />
                 ))
               ) : (
@@ -1932,6 +1937,14 @@ export default function StudentManagement() {
           onClose={() => setCredDialogStudent(null)}
         />
       )}
+      {/* Per-student IP security dialog */}
+      {ipDialogStudent && (
+        <StudentIpSecurityDialog
+          student={ipDialogStudent}
+          open={!!ipDialogStudent}
+          onClose={() => setIpDialogStudent(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1960,6 +1973,7 @@ interface StudentRowProps {
   onResetDevice: () => Promise<void>;
   isResettingDevice: boolean;
   onPortalCredentials: (student: Student) => void;
+  onIpSecurity: (student: Student) => void;
 }
 
 function StudentRow({
@@ -1985,6 +1999,7 @@ function StudentRow({
   onResetDevice,
   isResettingDevice,
   onPortalCredentials,
+  onIpSecurity,
 }: StudentRowProps) {
   const formatLoginTime = (iso?: string) => {
     if (!iso) return "";
@@ -2255,6 +2270,16 @@ function StudentRow({
               )}
             </Button>
           )}
+          {/* IP security / blocking button */}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => onIpSecurity(student)}
+            title="IP blocking & access rules"
+            className="text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+          >
+            <Shield className="w-4 h-4" />
+          </Button>
           {/* Portal credentials button */}
           <Button
             variant="ghost"

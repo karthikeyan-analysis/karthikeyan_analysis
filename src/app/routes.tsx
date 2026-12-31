@@ -254,6 +254,7 @@ export const router = createBrowserRouter([
       { path: "students", ...page(() => import("./pages/admin/StudentManagement")) },
       { path: "students/:id/report", ...page(() => import("./pages/admin/StudentReportPage")) },
       { path: "enrollments", ...page(() => import("./pages/admin/EnrollmentManagement")) },
+      { path: "access-control", ...page(() => import("./pages/admin/AccessControlPage")) },
       { path: "media", ...page(() => import("./pages/admin/MediaManager")) },
       { path: "tests", ...page(() => import("./pages/admin/ExamManagement")) },
       { path: "tests/live-monitor", ...page(() => import("./pages/admin/LiveExamMonitor")) },

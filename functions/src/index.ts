@@ -1,6 +1,15 @@
 import * as admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { verifyPassword } from "./auth/passwordHash";
+import {
+  evaluateIpPolicy,
+  extractClientIp,
+  ipMatchesRule,
+  recordStudentIpEvent,
+  type StudentSecurityPolicy,
+  writeSecurityAuditLog,
+} from "./security/ipUtils";
 
 admin.initializeApp();
 
@@ -24,15 +33,21 @@ export {
   rejectEnrollmentApplication,
   setStudentPortalCredentials,
 } from "./enrollment/enrollment";
+export {
+  manageAccessSecurity,
+  verifyStudentAccess,
+} from "./security/accessControl";
 
 /**
  * studentPortalLogin — username + password sign-in for students (web & Android).
  *
- * Accepts { username, password }.
- * Looks up student in `students` (or pending/rejected application in `enrollmentForms`),
- * verifies scrypt password hash (with legacy plaintext fallback until migration runs),
- * enforces approval status (pending restricted, rejected blocked, approved enabled),
- * and mints a custom Firebase Auth token with uid = `portal_${studentDoc.id}`.
+ * Supports:
+ *   1. Individual approved student accounts (scrypt hash + legacy plaintext fallback)
+ *      with server-side IP-based blocking / allowlisting and IP history recording.
+ *   2. Pending / rejected enrollment applications (restricted / blocked with clear message).
+ *   3. Temporary shared batch credentials (each login mints a UNIQUE Auth UID `temp_<sessionId>`
+ *      scoped to that batch; revoking blocks new logins immediately and can optionally
+ *      force-logout existing sessions).
  */
 export const studentPortalLogin = onCall(
   { cors: true, invoker: "public" },
@@ -40,6 +55,8 @@ export const studentPortalLogin = onCall(
     const rawInput = ((request.data?.username as string) || "").trim();
     const username = rawInput.toLowerCase();
     const password = ((request.data?.password as string) || "").trim();
+    const clientIp = extractClientIp(request.rawRequest as any);
+    const userAgent = String(request.rawRequest?.headers?.["user-agent"] || "").slice(0, 200);
 
     if (!rawInput || !password) {
       throw new HttpsError("invalid-argument", "Username and password are required.");
@@ -73,7 +90,18 @@ export const studentPortalLogin = onCall(
     }
 
     if (snap.empty) {
-      // Check enrollmentForms for pending/rejected (or approved-by-email) application.
+      // 4. Check temporary shared batch credentials
+      const tempCredSnap = await db
+        .collection("tempBatchCredentials")
+        .where("username", "==", username)
+        .limit(1)
+        .get();
+
+      if (!tempCredSnap.empty) {
+        return await handleTempBatchLogin(db, tempCredSnap.docs[0], password, clientIp, userAgent);
+      }
+
+      // 5. Check enrollmentForms for pending/rejected (or approved-by-email) application.
       let enrollSnap = await db
         .collection("enrollmentForms")
         .where("portalUsername", "==", username)
@@ -134,6 +162,7 @@ export const studentPortalLogin = onCall(
                   "Your account is inactive. Contact your admin.",
                 );
               }
+              await enforceStudentIp(db, linkedDoc.id, clientIp, "login");
               return await mintStudentToken(db, linkedDoc.id, linkedData);
             }
           }
@@ -203,12 +232,185 @@ export const studentPortalLogin = onCall(
       );
     }
 
+    // Check per-student IP policy & record login IP
+    await enforceStudentIp(db, studentDoc.id, clientIp, "login");
+
     return await mintStudentToken(db, studentDoc.id, studentData);
   },
 );
 
+async function enforceStudentIp(
+  db: FirebaseFirestore.Firestore,
+  studentDocId: string,
+  clientIp: string,
+  source: "login" | "google" | "session",
+): Promise<void> {
+  const secSnap = await db.collection("studentSecurity").doc(studentDocId).get();
+  const policy = secSnap.exists ? (secSnap.data() as StudentSecurityPolicy) : null;
+
+  if (clientIp) {
+    await recordStudentIpEvent(db, studentDocId, clientIp, source).catch(() => {});
+  }
+
+  const check = evaluateIpPolicy(clientIp, policy);
+  if (!check.allowed) {
+    await writeSecurityAuditLog(db, {
+      type: "ip_login_denied",
+      studentDocId,
+      ip: clientIp,
+      source,
+      reason: check.reason,
+      matchedRule: check.matchedRule || "",
+    });
+    throw new HttpsError("permission-denied", check.message || "Access from your IP address is blocked.");
+  }
+}
+
+async function handleTempBatchLogin(
+  db: FirebaseFirestore.Firestore,
+  credDoc: FirebaseFirestore.QueryDocumentSnapshot,
+  password: string,
+  clientIp: string,
+  userAgent: string,
+) {
+  const credData = credDoc.data();
+  const passwordOk = verifyPassword(password, credData.passwordHash as string | undefined);
+  if (!passwordOk) {
+    throw new HttpsError("unauthenticated", "Invalid username or password.");
+  }
+
+  // Enforce credential-level IP blocklist
+  const blockedIps: string[] = Array.isArray(credData.blockedIps) ? credData.blockedIps : [];
+  if (clientIp && blockedIps.some((rule) => ipMatchesRule(clientIp, rule))) {
+    await writeSecurityAuditLog(db, {
+      type: "temp_login_denied",
+      reason: "blocked_ip",
+      credentialId: credDoc.id,
+      username: String(credData.username || ""),
+      ip: clientIp,
+    });
+    throw new HttpsError(
+      "permission-denied",
+      "Access from your IP address is blocked by the administrator.",
+    );
+  }
+
+  const credRef = credDoc.ref;
+  const sessionRef = db.collection("tempBatchSessions").doc();
+  const customUid = `temp_${sessionRef.id}`;
+  const nowIso = new Date().toISOString();
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const freshSnap = await tx.get(credRef);
+    if (!freshSnap.exists) {
+      throw new HttpsError("unauthenticated", "Invalid username or password.");
+    }
+    const fresh = freshSnap.data() || {};
+
+    if (fresh.status === "revoked") {
+      throw new HttpsError(
+        "permission-denied",
+        "These temporary credentials have been revoked by the administrator. Please request new credentials.",
+      );
+    }
+
+    const expiresAtMs = Number(fresh.expiresAtMs || 0);
+    if (expiresAtMs > 0 && Date.now() > expiresAtMs) {
+      throw new HttpsError(
+        "deadline-exceeded",
+        "These temporary credentials have expired. Please request new credentials from your administrator.",
+      );
+    }
+
+    const maxLogins = Number(fresh.maxLogins || 0);
+    const loginCount = Number(fresh.loginCount || 0);
+    if (maxLogins > 0 && loginCount >= maxLogins) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Maximum login limit reached for these temporary credentials. Please contact your administrator.",
+      );
+    }
+
+    const nextCount = loginCount + 1;
+    const batchId = String(fresh.batchId || "");
+    const batchName = String(fresh.batchName || batchId);
+    const batchSlug = batchName.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 5) || "BATCH";
+    const displayName = `Student #${nextCount}`;
+    const studentId = `TMP-${batchSlug}-${String(nextCount).padStart(2, "0")}`;
+
+    tx.update(credRef, {
+      loginCount: FieldValue.increment(1),
+      lastUsedAtIso: nowIso,
+    });
+
+    tx.set(sessionRef, {
+      id: sessionRef.id,
+      credentialId: credDoc.id,
+      batchId,
+      batchName,
+      uid: customUid,
+      displayName,
+      studentId,
+      loginIp: clientIp,
+      lastIp: clientIp,
+      userAgent,
+      status: "active",
+      createdAtMs: Date.now(),
+      createdAtIso: nowIso,
+      lastSeenAtIso: nowIso,
+    });
+
+    return { batchId, batchName, displayName, studentId };
+  });
+
+  const customToken = await admin.auth().createCustomToken(customUid, {
+    role: "student",
+    isTempBatchUser: true,
+    tempBatchId: txResult.batchId,
+    tempCredentialId: credDoc.id,
+    tempSessionId: sessionRef.id,
+  });
+
+  await db.collection("users").doc(customUid).set(
+    {
+      role: "student",
+      name: txResult.displayName,
+      email: "",
+      studentId: txResult.studentId,
+      batchId: txResult.batchId,
+      batchIds: [txResult.batchId],
+      isTempBatchUser: true,
+      tempBatchId: txResult.batchId,
+      tempCredentialId: credDoc.id,
+      tempSessionId: sessionRef.id,
+      isGuestExamParticipant: false,
+      updatedAt: nowIso,
+    },
+    { merge: true },
+  );
+
+  await writeSecurityAuditLog(db, {
+    type: "temp_login_success",
+    credentialId: credDoc.id,
+    sessionId: sessionRef.id,
+    username: String(credData.username || ""),
+    batchId: txResult.batchId,
+    ip: clientIp,
+  });
+
+  return {
+    customToken,
+    sessionType: "temp" as const,
+    tempSessionId: sessionRef.id,
+    tempBatchId: txResult.batchId,
+    tempCredentialId: credDoc.id,
+    displayName: txResult.displayName,
+    studentId: txResult.studentId,
+  };
+}
+
 async function mintStudentToken(
-  db: admin.firestore.Firestore,
+  db: FirebaseFirestore.Firestore,
   studentDocId: string,
   studentData: FirebaseFirestore.DocumentData,
 ) {
@@ -231,6 +433,7 @@ async function mintStudentToken(
 
   return {
     customToken,
+    sessionType: "student" as const,
     studentRecordId: studentDocId,
   };
 }

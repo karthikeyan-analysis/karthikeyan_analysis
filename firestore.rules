@@ -328,6 +328,29 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ── IP-based blocking & temporary shared batch credentials ───────────────
+    match /studentSecurity/{studentDocId} {
+      // Keeps student IP addresses and block/allow rules private to admins & server SDK.
+      allow read, write: if isAdmin();
+    }
+
+    match /tempBatchCredentials/{credentialId} {
+      // Contains scrypt passwordHash; accessed only via Cloud Functions (Admin SDK).
+      allow read, write: if false;
+    }
+
+    match /tempBatchSessions/{sessionId} {
+      // Logged-in temp student can watch only their OWN session doc for instant revoke/kick.
+      allow get: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /securityAuditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /students/{id} {
       // Needed for student username/password login, Google login, and guest matching.
       allow read: if true;

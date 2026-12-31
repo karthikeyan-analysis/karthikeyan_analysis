@@ -34,13 +34,19 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   setDoc,
   updateDoc,
   where,
 } from "firebase/firestore";
 import { mentorLoginEmail } from "../features/mentors/mentorApi";
-import { isPortalAccount, signInStudentWithServer } from "../features/auth/studentAccount";
+import {
+  isPortalAccount,
+  isTempBatchAccount,
+  signInStudentWithServer,
+} from "../features/auth/studentAccount";
+import { verifyStudentAccessOnServer } from "../features/security/accessSecurityApi";
 
 export type UserRole = "admin" | "student" | "mentor";
 
@@ -159,6 +165,10 @@ interface User {
   photoURL?: string;
   isGuestExamParticipant?: boolean;
   guestExamTestId?: string;
+  /** Temporary shared-batch login session metadata. */
+  isTempBatchUser?: boolean;
+  tempBatchId?: string;
+  tempSessionId?: string;
   /** Mentors only: what the admin assigned to them. */
   mentorSubjects?: string[];
   mentorBatchIds?: string[];
@@ -526,6 +536,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             typeof userData.guestExamTestId === "string"
               ? userData.guestExamTestId
               : undefined,
+          isTempBatchUser:
+            userData.isTempBatchUser === true || isTempBatchAccount(firebaseUser.uid),
+          tempBatchId:
+            typeof userData.tempBatchId === "string"
+              ? userData.tempBatchId
+              : undefined,
+          tempSessionId:
+            typeof userData.tempSessionId === "string"
+              ? userData.tempSessionId
+              : isTempBatchAccount(firebaseUser.uid)
+                ? firebaseUser.uid.slice(5)
+                : undefined,
         };
       }
       return null;
@@ -794,6 +816,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error: "Your student account is inactive. Please contact your admin.",
       };
     }
+    // Enforce server-side per-student IP blocking / allowlisting on Google Sign-In
+    const ipCheck = await verifyStudentAccessOnServer({
+      source: "google",
+      studentRecordId,
+    }).catch(() => ({ allowed: true as const }));
+    if (!ipCheck.allowed) {
+      await signOut(auth);
+      return {
+        success: false,
+        error:
+          ipCheck.message ||
+          "Access from your IP address is blocked by the administrator.",
+      };
+    }
+
     const batchIds = normalizeStudentBatchIds(studentRecord);
     const activeBatchId = resolveActiveBatchId({
       batchIds,
@@ -1037,6 +1074,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { success: false, error: result.error };
       }
 
+      // Temporary shared batch credential login (unique UID per login, scoped to batch)
+      if (result.sessionType === "temp") {
+        const tempUser: User = {
+          id: result.user.uid,
+          email: "",
+          name: result.displayName,
+          role: "student",
+          studentId: result.studentId,
+          batchId: result.tempBatchId,
+          batchIds: [result.tempBatchId],
+          isGuestExamParticipant: false,
+          isTempBatchUser: true,
+          tempBatchId: result.tempBatchId,
+          tempSessionId: result.tempSessionId,
+        };
+        setUser(tempUser);
+        return { success: true };
+      }
+
       const { user: currentAuthUser, studentRecordId } = result;
       const studentSnap = await getDoc(doc(db, "students", studentRecordId));
       if (!studentSnap.exists()) {
@@ -1274,6 +1330,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setUser({ ...user, batchId: nextId, batchIds: enrolled });
   };
+
+  // Real-time force-logout listener for temporary shared-batch sessions.
+  // When admin clicks "Revoke & Log Out All" or "Kick", the student is signed out immediately.
+  useEffect(() => {
+    if (!user?.isTempBatchUser || !user.tempSessionId) return;
+    const unsub = onSnapshot(
+      doc(db, "tempBatchSessions", user.tempSessionId),
+      (snap) => {
+        if (!snap.exists() || snap.data()?.status !== "active") {
+          sessionStorage.setItem("ka_kicked_reason", "temp_revoked");
+          void signOut(auth).then(() => setUser(null));
+        }
+      },
+      () => {},
+    );
+    return () => unsub();
+  }, [user?.isTempBatchUser, user?.tempSessionId]);
+
+  // Verify server-side IP policy / temp session status on session restore for students.
+  useEffect(() => {
+    if (!user || user.role !== "student" || user.isGuestExamParticipant) return;
+    if (isLoggingInRef.current) return;
+    let cancelled = false;
+    verifyStudentAccessOnServer({
+      source: "session",
+      studentRecordId: user.studentRecordId,
+    })
+      .then((res) => {
+        if (!cancelled && !res.allowed) {
+          sessionStorage.setItem(
+            "ka_kicked_reason",
+            res.reason || "access_blocked",
+          );
+          void signOut(auth).then(() => setUser(null));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.role, user?.studentRecordId, user?.isGuestExamParticipant]);
 
   const logout = async () => {
     try {
