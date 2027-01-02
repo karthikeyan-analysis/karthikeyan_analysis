@@ -9,6 +9,7 @@ import { CalendarDays, LogOut, MonitorPlay, Users, Video } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useData } from "../../context/DataContext";
 import KaLogo from "../../components/ka/KaLogo";
+import BrandBanner from "../../components/ka/BrandBanner";
 import { KaBadge, KaButton, KaEmpty, KaPanel, KaStatCard } from "../../components/ka/ui";
 import { subscribeToLiveClassesForAdmin } from "../../features/liveClasses/liveClassApi";
 import { getLiveClassBatchIds } from "../../features/liveClasses/liveClassBatchUtils";
@@ -77,6 +78,7 @@ export default function MentorHome() {
       </header>
 
       <main className="mx-auto max-w-4xl space-y-4 p-4">
+        <BrandBanner />
         <div className="rounded-2xl bg-ka-lav p-5">
           <p className="text-lg font-extrabold text-ka-ink">Welcome, {user?.name}</p>
           <p className="text-sm text-slate-600">
