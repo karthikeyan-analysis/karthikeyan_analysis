@@ -28,7 +28,8 @@ async function resolveCallerAccess(db, uid, cls) {
         if (!mentorCoversClass(mentor, cls)) {
             return { kind: "denied", reason: "This class is not assigned to you." };
         }
-        return (cls.hostUids || []).includes(uid) ? { kind: "host" } : { kind: "co-host" };
+        // Same room access as the admin, including hearing the students.
+        return { kind: "host" };
     }
     const userDoc = userSnap.data();
     const adminDoc = adminSnap.data();

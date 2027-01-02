@@ -56,7 +56,7 @@ export default function MentorHome() {
       </div>
       {c.status === "active" && <KaBadge tone="red">LIVE</KaBadge>}
       <KaButton size="sm" variant={c.status === "active" ? "outline" : "primary"} icon={c.status === "active" ? Users : MonitorPlay} onClick={() => navigate(`/mentor/live-classes/${c.id}/room`)}>
-        {c.status === "active" ? "Join as Co-Host" : "Start Live Class"}
+        {c.status === "active" ? "Join Live Class" : "Start Live Class"}
       </KaButton>
     </li>
   );

@@ -1136,20 +1136,23 @@ export default function LiveClassRoom() {
     );
   }
 
-  const role: ParticipantRole | null = cls.hostUids.includes(user.id)
-    ? "host"
-    : (cls.coHostUids || []).includes(user.id) ||
-        (user as any).adminKind === "cohost" ||
-        (user as any).kind === "cohost"
-      ? "co-host"
-      : user.role === "admin"
+  // A mentor assigned to this subject and batch runs the class with the same
+  // controls as the admin. Mirrors resolveCallerAccess() in the functions.
+  const role: ParticipantRole | null =
+    user.role === "mentor"
+      ? (user.mentorSubjects || []).includes(cls.subject) &&
+        getLiveClassBatchIds(cls).some((b) => (user.mentorBatchIds || []).includes(b))
         ? "host"
-        : // A mentor assigned to this subject and batch runs the class as co-host.
-          user.role === "mentor" &&
-            (user.mentorSubjects || []).includes(cls.subject) &&
-            getLiveClassBatchIds(cls).some((b) => (user.mentorBatchIds || []).includes(b))
+        : null
+      : cls.hostUids.includes(user.id)
+        ? "host"
+        : (cls.coHostUids || []).includes(user.id) ||
+            (user as any).adminKind === "cohost" ||
+            (user as any).kind === "cohost"
           ? "co-host"
-          : null;
+          : user.role === "admin"
+            ? "host"
+            : null;
 
   if (!role) {
     return (
