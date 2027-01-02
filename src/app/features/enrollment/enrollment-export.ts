@@ -32,6 +32,7 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
       (form.personalDetails as any).dateOfBirth ||
       "",
     Gender: form.personalDetails.gender,
+    Community: form.personalDetails.community || "",
     "Mobile No": form.personalDetails.mobileNo,
     "WhatsApp No": form.personalDetails.whatsappNo,
     "Telegram No": form.personalDetails.telegramNo || "",
@@ -50,9 +51,11 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
 
     // Educational Details (PDF 4-block + legacy summary)
     "UG Degree": form.educationalDetails?.qualifications?.ug?.degree || "",
+    "UG PSTM": form.educationalDetails?.qualifications?.ug?.pstm || "",
     "UG Passing Year": form.educationalDetails?.qualifications?.ug?.passingYear || "",
     "UG Percentage": form.educationalDetails?.qualifications?.ug?.percentage || "",
     "PG Degree": form.educationalDetails?.qualifications?.pg?.degree || "",
+    "PG PSTM": form.educationalDetails?.qualifications?.pg?.pstm || "",
     "PG Passing Year": form.educationalDetails?.qualifications?.pg?.passingYear || "",
     "PG Percentage": form.educationalDetails?.qualifications?.pg?.percentage || "",
     "B.Ed": form.educationalDetails?.qualifications?.bEd?.degree || "",
@@ -90,14 +93,8 @@ function flattenEnrollmentForm(form: EnrollmentForm): Record<string, any> {
       "",
     "TNPSC Experience": form.demographicDetails?.previousTnpscExperience || "—",
 
-    // Portal Credentials & Status (never export plaintext passwords)
+    // Roll number & approval
     "Student ID": form.studentId || "",
-    "Portal Username": form.portalUsername || "",
-    "Password Status": form.portalPasswordHash
-      ? "Hashed (hidden)"
-      : form.portalPassword
-        ? "Legacy (reset required)"
-        : "Not set",
     "Approval Status":
       form.approvalStatus ||
       (form.status === "approved" ? "approved" : "pending"),

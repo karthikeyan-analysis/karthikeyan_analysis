@@ -47,6 +47,7 @@ import {
   Monitor,
   RotateCcw,
   KeyRound,
+  Smartphone,
   Shield,
   Copy,
   CheckCheck,
@@ -2270,6 +2271,17 @@ function StudentRow({
               )}
             </Button>
           )}
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            title="One-time login for this student"
+            className="text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"
+          >
+            <Link to={`/admin/student-logins?student=${student.id}`}>
+              <Smartphone className="w-4 h-4" />
+            </Link>
+          </Button>
           {/* IP security / blocking button */}
           <Button
             variant="ghost"

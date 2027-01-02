@@ -52,13 +52,6 @@ export default function EnrollmentSuccessPage() {
               <Button onClick={() => navigate("/")} className="w-full">
                 Go to Home
               </Button>
-              <Button
-                onClick={() => navigate("/login")}
-                variant="outline"
-                className="w-full"
-              >
-                Login to Portal
-              </Button>
             </div>
           </div>
         </CardContent>

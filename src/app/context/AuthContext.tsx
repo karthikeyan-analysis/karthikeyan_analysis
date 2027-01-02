@@ -44,8 +44,10 @@ import { mentorLoginEmail } from "../features/mentors/mentorApi";
 import {
   isPortalAccount,
   isTempBatchAccount,
+  resumeRegisteredDevice,
   signInStudentWithServer,
 } from "../features/auth/studentAccount";
+import { clearDeviceBinding, readDeviceBinding } from "../features/auth/deviceLogin";
 import { verifyStudentAccessOnServer } from "../features/security/accessSecurityApi";
 
 export type UserRole = "admin" | "student" | "mentor";
@@ -183,6 +185,8 @@ interface AuthContextType {
     username: string,
     password: string,
   ) => Promise<{ success: boolean; error?: string }>;
+  /** Back into the account this browser was registered to by a one-time login. */
+  continueOnThisDevice: () => Promise<{ success: boolean; error?: string }>;
   loginGuestForExam: (params: {
     name: string;
     email: string;
@@ -1148,7 +1152,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         { merge: true },
       );
 
-      await writeStudentSession(studentRecordId);
+      // A registered browser is already the only one; the old lock is for passwords.
+      if (!result.registeredDevice) await writeStudentSession(studentRecordId);
 
       const studentUser: User = {
         id: currentAuthUser.uid,
@@ -1171,6 +1176,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         success: false,
         error: error?.message || "Login failed. Please try again.",
       };
+    } finally {
+      isLoggingInRef.current = false;
+    }
+  };
+
+  const continueOnThisDevice = async (): Promise<{ success: boolean; error?: string }> => {
+    isLoggingInRef.current = true;
+    try {
+      const result = await resumeRegisteredDevice();
+      if (!result.success) return result;
+      const resumed = await fetchUserData(result.user, { isFreshLogin: true });
+      if (!resumed) {
+        await signOut(auth);
+        return { success: false, error: "Could not open your account. Try again." };
+      }
+      setUser(resumed);
+      return { success: true };
     } finally {
       isLoggingInRef.current = false;
     }
@@ -1348,6 +1370,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsub();
   }, [user?.isTempBatchUser, user?.tempSessionId]);
 
+  // A session from a one-time login ends as soon as the admin removes the device.
+  useEffect(() => {
+    if (!user || user.role !== "student" || !user.studentRecordId) return;
+    const current = auth.currentUser;
+    if (!current) return;
+    let unsubscribe = () => {};
+    let cancelled = false;
+    void current.getIdTokenResult().then(({ claims }) => {
+      const bindingId = typeof claims.bindingId === "string" ? claims.bindingId : "";
+      if (cancelled || !bindingId) return;
+      unsubscribe = onSnapshot(
+        doc(db, "studentDevices", `${user.studentRecordId}_${claims.deviceType}`),
+        (snap) => {
+          const record = snap.data();
+          if (record && record.status === "active" && record.bindingId === bindingId) return;
+          // A cached copy can be out of date, so act only on the server's answer.
+          if (snap.metadata.fromCache) return;
+          if (readDeviceBinding()?.bindingId === bindingId) clearDeviceBinding();
+          sessionStorage.setItem("ka_kicked_reason", "device_removed");
+          void signOut(auth).then(() => setUser(null));
+        },
+        () => {},
+      );
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [user?.id, user?.role, user?.studentRecordId]);
+
   // Verify server-side IP policy / temp session status on session restore for students.
   useEffect(() => {
     if (!user || user.role !== "student" || user.isGuestExamParticipant) return;
@@ -1359,6 +1411,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
       .then((res) => {
         if (!cancelled && !res.allowed) {
+          if (res.reason === "device_removed") clearDeviceBinding();
           sessionStorage.setItem(
             "ka_kicked_reason",
             res.reason || "access_blocked",
@@ -1408,6 +1461,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         loginStudentWithGoogle,
         loginStudentWithUsername,
+        continueOnThisDevice,
         loginGuestForExam,
         signupAdmin,
         setActiveBatch,

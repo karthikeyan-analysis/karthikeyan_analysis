@@ -5,9 +5,6 @@ import { storage } from "../../../config/firebase";
 import {
   AlertCircle,
   CheckCircle2,
-  Copy,
-  CheckCheck,
-  KeyRound,
   Loader2,
   Camera,
   Trash2,
@@ -16,7 +13,6 @@ import {
   Upload,
 } from "lucide-react";
 import {
-  BALANCE_FEE_DAYS,
   FEE_STATUS_LABEL,
   ADMISSION_TERMS_VERSION,
   ADMISSION_TERMS_URL,
@@ -26,10 +22,14 @@ import {
   FORMER_STUDENT_YEARS,
   FORMER_BATCH_TYPES,
   PDF_WORK_STATUS_OPTIONS,
+  COMMUNITY_OPTIONS,
+  MARITAL_STATUS_OPTIONS,
+  TN_DISTRICTS,
   balanceDueDateFor,
   longDate,
 } from "../../features/enrollment/enrollment-types";
 import { ADMISSION_TERMS_2027 } from "../../features/enrollment/admission-terms-2027";
+import bannerImage from "../../../banner.jpeg";
 import type {
   EnrollmentFormDTO,
   QualificationBlock,
@@ -112,12 +112,8 @@ export default function PublicEnrollmentForm() {
   // Success screen state
   const [submittedResult, setSubmittedResult] = useState<{
     formId: string;
-    username: string;
-    password: string;
-    studentId: string;
     fullPayload: EnrollmentFormDTO;
   } | null>(null);
-  const [copiedCreds, setCopiedCreds] = useState(false);
   const [appNotice, setAppNotice] = useState(false);
 
   // Photo state (optional per PDF)
@@ -133,18 +129,20 @@ export default function PublicEnrollmentForm() {
   const [mobileNo, setMobileNo] = useState("");
   const [whatsappNo, setWhatsappNo] = useState("");
   const [email, setEmail] = useState("");
+  const [community, setCommunity] = useState("");
 
   // Residential Address
   const [doorNo, setDoorNo] = useState("");
   const [streetName, setStreetName] = useState("");
+  const [taluk, setTaluk] = useState("");
   const [city, setCity] = useState("");
   const [district, setDistrict] = useState("");
   const [pincode, setPincode] = useState("");
 
   // 02 — Educational Information
   const [qualifications, setQualifications] = useState<Record<AcademicKey, QualificationBlock>>({
-    ug: { degree: "", passingYear: "", percentage: "" },
-    pg: { degree: "", passingYear: "", percentage: "" },
+    ug: { degree: "", passingYear: "", percentage: "", pstm: "" },
+    pg: { degree: "", passingYear: "", percentage: "", pstm: "" },
     bEd: { degree: "", passingYear: "", percentage: "" },
     mPhil: { degree: "", subject: "", passingYear: "", percentage: "" },
     phd: { degree: "", subject: "", passingYear: "", percentage: "" },
@@ -156,6 +154,7 @@ export default function PublicEnrollmentForm() {
 
   // Employment / Work Status
   const [workStatus, setWorkStatus] = useState<string>("");
+  const [maritalStatus, setMaritalStatus] = useState("");
   const [postName, setPostName] = useState("");
   const [departmentName, setDepartmentName] = useState("");
 
@@ -332,10 +331,12 @@ export default function PublicEnrollmentForm() {
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errs.push("A valid Email Address is required.");
     }
+    if (!community) errs.push("Community is required.");
     if (!doorNo.trim()) errs.push("Door No. is required.");
     if (!streetName.trim()) errs.push("Street Name is required.");
+    if (!taluk.trim()) errs.push("Taluk is required.");
     if (!city.trim()) errs.push("City is required.");
-    if (!district.trim()) errs.push("District is required.");
+    if (!district) errs.push("District is required.");
     if (!/^\d{6}$/.test(pincode.trim())) {
       errs.push("PIN Code must be exactly 6 digits.");
     }
@@ -361,10 +362,14 @@ export default function PublicEnrollmentForm() {
       if (!detail.percentage.trim() || !Number.isFinite(marks) || marks < 0 || marks > 100) {
         errs.push(`${item.label} marks must be between 0 and 100.`);
       }
+      if (!("degree" in item) && !detail.pstm) {
+        errs.push(`Select PSTM Yes or No for ${item.label}.`);
+      }
     }
 
     // Employment / Work Status
     if (!workStatus) errs.push("Current Work Status is required.");
+    if (!maritalStatus) errs.push("Marital Status is required.");
     if (workStatus === "Government Employee") {
       if (!postName.trim()) errs.push("Post Name is required for Government Employee.");
       if (!departmentName.trim()) {
@@ -431,7 +436,7 @@ export default function PublicEnrollmentForm() {
           percentageOfMarks: detail.percentage,
           passingYear: detail.passingYear,
           yearOfPassing: detail.passingYear,
-          pstm: "No",
+          pstm: detail.pstm || "No",
         }] : [];
       });
 
@@ -452,6 +457,7 @@ export default function PublicEnrollmentForm() {
           mobileNo: mobileNo.trim(),
           whatsappNo: whatsappNo.trim(),
           email: email.trim().toLowerCase(),
+          community,
           photoURL: uploadedPhotoUrl,
         },
         addressDetails: {
@@ -459,7 +465,7 @@ export default function PublicEnrollmentForm() {
           streetName: streetName.trim(),
           streetNagar: streetName.trim(),
           city: city.trim(),
-          taluk: city.trim(),
+          taluk: taluk.trim(),
           district: district.trim(),
           pincode: pincode.trim(),
           state: "Tamil Nadu",
@@ -470,7 +476,7 @@ export default function PublicEnrollmentForm() {
         },
         demographicDetails: {
           dateOfBirth,
-          maritalStatus: "",
+          maritalStatus,
           workStatus,
           postName: workStatus === "Government Employee" ? postName.trim() : "",
           departmentName:
@@ -496,9 +502,6 @@ export default function PublicEnrollmentForm() {
       const res = await submitBatchEnrollment(payload);
       setSubmittedResult({
         formId: res.formId,
-        username: res.username,
-        password: res.password,
-        studentId: res.studentId,
         fullPayload: {
           ...payload,
           batchDetails: {
@@ -520,13 +523,6 @@ export default function PublicEnrollmentForm() {
     }
   };
 
-  const handleCopyCreds = () => {
-    if (!submittedResult) return;
-    const text = `Karthikeyan Analysis Study Circle\nStudent ID: ${submittedResult.studentId}\nUsername: ${submittedResult.username}\nPassword: ${submittedResult.password}\nStatus: Pending Admin Approval`;
-    navigator.clipboard.writeText(text).catch(() => {});
-    setCopiedCreds(true);
-    setTimeout(() => setCopiedCreds(false), 2500);
-  };
 
   if (loading) {
     return (
@@ -579,58 +575,10 @@ export default function PublicEnrollmentForm() {
             </p>
           </div>
 
-          {/* Credentials (shown once; stored hashed on server) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                <KeyRound className="w-4 h-4 text-emerald-700" />
-                <span>Your Login Credentials</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyCreds}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-slate-700"
-              >
-                {copiedCreds ? (
-                  <>
-                    <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    Copy
-                  </>
-                )}
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
-                <span className="text-slate-500 block">Student ID</span>
-                <span className="font-mono font-bold text-slate-900 text-sm">
-                  {submittedResult.studentId}
-                </span>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
-                <span className="text-slate-500 block">Username</span>
-                <span className="font-mono font-bold text-slate-900 text-sm">
-                  {submittedResult.username}
-                </span>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
-                <span className="text-slate-500 block">Password</span>
-                <span className="font-mono font-bold text-slate-900 text-sm">
-                  {submittedResult.password}
-                </span>
-              </div>
-            </div>
-            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              Please save this password now — for security it is stored hashed
-              and cannot be viewed again. Your account status is{" "}
-              <strong>Pending Admin Approval</strong>; login will be enabled
-              once approved.
-            </p>
-          </div>
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">
+            Your application is <strong>pending admin approval</strong>. After
+            approval, your institute will give you your login for the app.
+          </p>
 
           {/* Download Your Documents */}
           <div className="space-y-3">
@@ -648,8 +596,6 @@ export default function PublicEnrollmentForm() {
                   approvalStatus: "pending",
                   submittedBy: submittedResult.fullPayload.personalDetails.email,
                   formVersion: "pdf-2027",
-                  portalUsername: submittedResult.username,
-                  studentId: submittedResult.studentId,
                   otherDetails: submittedResult.fullPayload.demographicDetails,
                   ...submittedResult.fullPayload,
                 } as any);
@@ -704,6 +650,8 @@ export default function PublicEnrollmentForm() {
         >
           {/* Header */}
           <div className="px-5 sm:px-8 pt-6 pb-4 border-b border-slate-200 text-center">
+            <img src={bannerImage} alt="Karthikeyan Analysis Study Circle & Learning Resources"
+              className="mx-auto mb-4 h-auto w-full" />
             <h1 className="text-xl sm:text-2xl font-bold tracking-wide text-slate-800 uppercase">
               STUDENT ADMISSION FORM
             </h1>
@@ -804,6 +752,17 @@ export default function PublicEnrollmentForm() {
               </div>
 
               <div>
+                <label htmlFor="community" className={LABEL_CLS}>
+                  Community <RequiredMark />
+                </label>
+                <select id="community" className={SELECT_CLS} value={community}
+                  onChange={(e) => setCommunity(e.target.value)}>
+                  <option value="">Select community</option>
+                  {COMMUNITY_OPTIONS.map((opt) => <option key={opt}>{opt}</option>)}
+                </select>
+              </div>
+
+              <div>
                 <label htmlFor="mobileNo" className={LABEL_CLS}>
                   Mobile Number <RequiredMark />
                 </label>
@@ -884,6 +843,19 @@ export default function PublicEnrollmentForm() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
+                    <label htmlFor="taluk" className={LABEL_CLS}>
+                      Taluk <RequiredMark />
+                    </label>
+                    <input
+                      id="taluk"
+                      type="text"
+                      className={INPUT_CLS}
+                      placeholder="Taluk"
+                      value={taluk}
+                      onChange={(e) => setTaluk(e.target.value)}
+                    />
+                  </div>
+                  <div>
                     <label htmlFor="city" className={LABEL_CLS}>
                       City <RequiredMark />
                     </label>
@@ -896,35 +868,38 @@ export default function PublicEnrollmentForm() {
                       onChange={(e) => setCity(e.target.value)}
                     />
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="district" className={LABEL_CLS}>
                       District <RequiredMark />
                     </label>
-                    <input
+                    <select
                       id="district"
-                      type="text"
-                      className={INPUT_CLS}
-                      placeholder="District"
+                      className={SELECT_CLS}
                       value={district}
                       onChange={(e) => setDistrict(e.target.value)}
+                    >
+                      <option value="">Select district</option>
+                      {TN_DISTRICTS.map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="pincode" className={LABEL_CLS}>
+                      PIN Code <RequiredMark />
+                    </label>
+                    <input
+                      id="pincode"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      className={INPUT_CLS}
+                      placeholder="6-digit PIN code"
+                      value={pincode}
+                      onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label htmlFor="pincode" className={LABEL_CLS}>
-                    PIN Code <RequiredMark />
-                  </label>
-                  <input
-                    id="pincode"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    className={INPUT_CLS}
-                    placeholder="6-digit PIN code"
-                    value={pincode}
-                    onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  />
                 </div>
               </div>
 
@@ -1028,6 +1003,17 @@ export default function PublicEnrollmentForm() {
                               className={INPUT_CLS} placeholder="Enter percentage" value={detail.percentage}
                               onChange={(e) => updateQual(item.key, "percentage", e.target.value)} />
                           </div>
+                          {!optional && (
+                            <div>
+                              <label htmlFor={`${item.key}-pstm`} className={LABEL_CLS}>PSTM <RequiredMark /></label>
+                              <select id={`${item.key}-pstm`} className={SELECT_CLS} value={detail.pstm || ""}
+                                onChange={(e) => updateQual(item.key, "pstm", e.target.value)}>
+                                <option value="">Select Yes / No</option>
+                                <option>Yes</option>
+                                <option>No</option>
+                              </select>
+                            </div>
+                          )}
                         </div>
                       </>
                     )}
@@ -1040,32 +1026,31 @@ export default function PublicEnrollmentForm() {
 
             {/* ── Employment / Work Status ── */}
             <section className="space-y-4">
-              <h2 className={SECTION_HEAD_CLS}>Employment / Work Status</h2>
+              <h2 className={SECTION_HEAD_CLS}>Employment &amp; Marital Status</h2>
 
               <div className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
-                <fieldset className="space-y-2.5">
-                  <legend className={LABEL_CLS}>
-                    Current Work Status <RequiredMark />
-                  </legend>
-                  <div className="space-y-2.5">
-                    {PDF_WORK_STATUS_OPTIONS.map((opt) => (
-                      <label
-                        key={opt}
-                        className="flex items-center gap-3 text-sm text-slate-800 cursor-pointer select-none"
-                      >
-                        <input
-                          type="radio"
-                          name="workStatus"
-                          value={opt}
-                          checked={workStatus === opt}
-                          onChange={() => setWorkStatus(opt)}
-                          className="w-4 h-4 accent-slate-900"
-                        />
-                        <span>{opt}</span>
-                      </label>
-                    ))}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="workStatus" className={LABEL_CLS}>
+                      Current Work Status <RequiredMark />
+                    </label>
+                    <select id="workStatus" className={SELECT_CLS} value={workStatus}
+                      onChange={(e) => setWorkStatus(e.target.value)}>
+                      <option value="">Select work status</option>
+                      {PDF_WORK_STATUS_OPTIONS.map((opt) => <option key={opt}>{opt}</option>)}
+                    </select>
                   </div>
-                </fieldset>
+                  <div>
+                    <label htmlFor="maritalStatus" className={LABEL_CLS}>
+                      Marital Status <RequiredMark />
+                    </label>
+                    <select id="maritalStatus" className={SELECT_CLS} value={maritalStatus}
+                      onChange={(e) => setMaritalStatus(e.target.value)}>
+                      <option value="">Select marital status</option>
+                      {MARITAL_STATUS_OPTIONS.map((opt) => <option key={opt}>{opt}</option>)}
+                    </select>
+                  </div>
+                </div>
 
                 {workStatus === "Government Employee" && (
                   <div className="pt-4 border-t border-slate-200 space-y-3">
@@ -1198,9 +1183,6 @@ export default function PublicEnrollmentForm() {
                   </p>
                   <p className="text-lg font-bold text-emerald-700">
                     {longDate(balanceDueDate)}
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    {BALANCE_FEE_DAYS} days from the date of admission.
                   </p>
                 </div>
               )}

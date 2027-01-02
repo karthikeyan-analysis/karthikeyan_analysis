@@ -132,13 +132,13 @@ export function StudentIpSecurityDialog({
   };
 
   const handleForceLogout = async () => {
-    if (!window.confirm(`Force sign out all active sessions for ${student.name}?`)) return;
+    if (!window.confirm(`Force sign out ${student.name} everywhere? Their registered phone and computer are removed too, so they need a new one-time login.`)) return;
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
       await forceLogoutStudent(student.id);
-      setMessage("All active sessions have been revoked.");
+      setMessage("All sessions revoked and registered devices removed.");
     } catch (err: any) {
       setError(err?.message || "Failed to force sign out.");
     } finally {

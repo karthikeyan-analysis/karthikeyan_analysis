@@ -87,6 +87,7 @@ export interface PersonalDetails {
   dateOfBirth?: string;
   isWhatsappSameAsMobile?: boolean;
   caste?: string;
+  community?: string;
   telegramNo?: string;
   photoURL?: string;
   signatureURL?: string;
@@ -114,6 +115,7 @@ export type AllowedDegree = "BSc" | "BA" | "MSc" | "MA" | "MPhil" | "PhD";
 export interface QualificationBlock {
   subject?: string;
   completed?: "yes" | "no";
+  pstm?: "Yes" | "No" | ""; // UG and PG only
   degree: string;
   passingYear: string;
   percentage: string;
@@ -198,7 +200,20 @@ export interface BatchDetails {
 }
 
 /** Days a student who paid half the fee has to pay the rest. */
-export const BALANCE_FEE_DAYS = 28;
+export const BALANCE_FEE_DAYS = 30;
+
+export const COMMUNITY_OPTIONS = ["General", "BC", "BC(M)", "MBC", "SC", "ST"];
+export const MARITAL_STATUS_OPTIONS = ["Married", "Unmarried"];
+export const TN_DISTRICTS = [
+  "Ariyalur", "Chengalpattu", "Chennai", "Coimbatore", "Cuddalore",
+  "Dharmapuri", "Dindigul", "Erode", "Kallakurichi", "Kancheepuram",
+  "Kanniyakumari", "Karur", "Krishnagiri", "Madurai", "Mayiladuthurai",
+  "Nagapattinam", "Namakkal", "Nilgiris", "Perambalur", "Pudukkottai",
+  "Ramanathapuram", "Ranipet", "Salem", "Sivaganga", "Tenkasi",
+  "Thanjavur", "Theni", "Thoothukudi", "Tiruchirappalli", "Tirunelveli",
+  "Tirupathur", "Tiruppur", "Tiruvallur", "Tiruvannamalai", "Tiruvarur",
+  "Vellore", "Viluppuram", "Virudhunagar",
+];
 
 export const FEE_STATUS_LABEL: Record<string, string> = {
   full: "Full Fees Paid",
@@ -262,8 +277,8 @@ export interface EnrollmentForm {
   formVersion?: string;
   inviteToken?: string;
 
-  // Generated Login Credentials (new records store portalPasswordHash only)
-  portalUsername: string;
+  // Login credentials of older records. New enrollments have none.
+  portalUsername?: string;
   portalPassword?: string; // Legacy only — never stored on new records
   portalPasswordHash?: string;
   studentId?: string;

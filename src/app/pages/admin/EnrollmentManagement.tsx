@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useData } from "../../context/DataContext";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -630,7 +630,6 @@ export default function EnrollmentManagement() {
     ).toLowerCase();
     const email = (f.personalDetails?.email || "").toLowerCase();
     const mobile = (f.personalDetails?.mobileNo || "").toLowerCase();
-    const username = (f.portalUsername || "").toLowerCase();
     const bName = (
       f.batchName ||
       batches.find((b) => b.id === f.batchId)?.name ||
@@ -642,7 +641,6 @@ export default function EnrollmentManagement() {
       name.includes(q) ||
       email.includes(q) ||
       mobile.includes(q) ||
-      username.includes(q) ||
       bName.includes(q) ||
       fTitle.includes(q)
     );
@@ -1173,7 +1171,8 @@ export default function EnrollmentManagement() {
             </CardTitle>
             <p className="text-xs text-slate-500 mt-0.5">
               Review and approve registered candidates. Students cannot log in
-              with Google or Username/Password until approved.
+              with Google or Username/Password until approved. Give them a
+              one-time login after approving.
             </p>
           </div>
 
@@ -1295,7 +1294,7 @@ export default function EnrollmentManagement() {
                               Work &amp; Experience
                             </TableHead>
                             <TableHead className="text-xs font-bold uppercase">
-                              Portal Credentials
+                              App Login
                             </TableHead>
                             <TableHead className="text-xs font-bold uppercase">
                               Status
@@ -1343,6 +1342,7 @@ export default function EnrollmentManagement() {
                                       </div>
                                       <div className="text-[11px] text-slate-400 capitalize">
                                         {p?.gender} • {d?.maritalStatus}
+                                        {p?.community ? ` • ${p.community}` : ""}
                                       </div>
                                     </div>
                                   </div>
@@ -1425,28 +1425,16 @@ export default function EnrollmentManagement() {
                                 </TableCell>
 
                                 <TableCell>
-                                  <div className="space-y-1 text-xs font-mono">
-                                    <div>
-                                      <span className="text-slate-400 text-[10px]">
-                                        User:
-                                      </span>{" "}
-                                      <span className="font-semibold text-slate-900">
-                                        {form.portalUsername}
-                                      </span>
-                                    </div>
-                                    <div>
-                                      <span className="text-slate-400 text-[10px]">
-                                        Pass:
-                                      </span>{" "}
-                                      <span className="text-[11px] font-medium text-slate-500">
-                                        {form.portalPasswordHash
-                                          ? "Hidden (hashed)"
-                                          : form.portalPassword
-                                            ? "Legacy (reset)"
-                                            : "—"}
-                                      </span>
-                                    </div>
-                                  </div>
+                                  {form.approvalStatus === "approved" && form.studentDocId ? (
+                                    <Link
+                                      to={`/admin/student-logins?student=${form.studentDocId}`}
+                                      className="text-xs font-semibold text-indigo-700 hover:underline whitespace-nowrap"
+                                    >
+                                      One-time login
+                                    </Link>
+                                  ) : (
+                                    <span className="text-xs text-slate-400">After approval</span>
+                                  )}
                                 </TableCell>
 
                                 <TableCell>

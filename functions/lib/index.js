@@ -38,6 +38,7 @@ const admin = __importStar(require("firebase-admin"));
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const passwordHash_1 = require("./auth/passwordHash");
+const deviceLogin_1 = require("./auth/deviceLogin");
 const ipUtils_1 = require("./security/ipUtils");
 admin.initializeApp();
 var realtimeProxy_1 = require("./liveClasses/realtimeProxy");
@@ -75,6 +76,8 @@ Object.defineProperty(exports, "verifyStudentAccess", { enumerable: true, get: f
  * studentPortalLogin — username + password sign-in for students (web & Android).
  *
  * Supports:
+ *   0. One-time logins from the admin, which register the student's phone or
+ *      computer, and `resume` for a device registered that way.
  *   1. Individual approved student accounts (scrypt hash + legacy plaintext fallback)
  *      with server-side IP-based blocking / allowlisting and IP history recording.
  *   2. Pending / rejected enrollment applications (restricted / blocked with clear message).
@@ -88,10 +91,17 @@ exports.studentPortalLogin = (0, https_1.onCall)({ cors: true, invoker: "public"
     const password = (request.data?.password || "").trim();
     const clientIp = (0, ipUtils_1.extractClientIp)(request.rawRequest);
     const userAgent = String(request.rawRequest?.headers?.["user-agent"] || "").slice(0, 200);
+    const db = admin.firestore();
+    if (request.data?.resume) {
+        return await (0, deviceLogin_1.resumeDeviceLogin)(db, request.data.resume, clientIp);
+    }
     if (!rawInput || !password) {
         throw new https_1.HttpsError("invalid-argument", "Username and password are required.");
     }
-    const db = admin.firestore();
+    const oneTime = await (0, deviceLogin_1.findOneTimeLogin)(db, username);
+    if (oneTime) {
+        return await (0, deviceLogin_1.redeemOneTimeLogin)(db, oneTime, password, request.data?.device, clientIp);
+    }
     // 1. Try finding student by portalUsername
     let snap = await db
         .collection("students")
@@ -205,6 +215,11 @@ exports.studentPortalLogin = (0, https_1.onCall)({ cors: true, invoker: "public"
 async function enforceStudentIp(db, studentDocId, clientIp, source) {
     const secSnap = await db.collection("studentSecurity").doc(studentDocId).get();
     const policy = secSnap.exists ? secSnap.data() : null;
+    // "login" is the password path. It is off once a student has moved to one-time
+    // logins, so an old password that was passed around stops working.
+    if (source === "login" && secSnap.data()?.passwordLoginDisabled === true) {
+        throw new https_1.HttpsError("permission-denied", "Password sign-in is switched off for your account. Use your registered device, or ask your admin for a one-time login.");
+    }
     if (clientIp) {
         await (0, ipUtils_1.recordStudentIpEvent)(db, studentDocId, clientIp, source).catch(() => { });
     }

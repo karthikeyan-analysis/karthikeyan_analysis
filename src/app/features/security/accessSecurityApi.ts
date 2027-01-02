@@ -1,5 +1,6 @@
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../config/firebase";
+import { getDeviceDetails, readDeviceBinding } from "../auth/deviceLogin";
 
 export type IpMode = "off" | "blocklist" | "allowlist";
 
@@ -236,7 +237,7 @@ export async function verifyStudentAccessOnServer(params?: {
   isTempBatchUser?: boolean;
 }> {
   const fn = httpsCallable<
-    { source?: string; studentRecordId?: string },
+    { source?: string; studentRecordId?: string; device?: unknown },
     {
       allowed: boolean;
       reason?: string;
@@ -248,6 +249,11 @@ export async function verifyStudentAccessOnServer(params?: {
   const { data } = await fn({
     source: params?.source || "session",
     studentRecordId: params?.studentRecordId,
+    // Only the registered browser of this student proves itself with its key.
+    ...(params?.studentRecordId &&
+    readDeviceBinding()?.studentRecordId === params.studentRecordId
+      ? { device: getDeviceDetails() }
+      : {}),
   });
   return data;
 }

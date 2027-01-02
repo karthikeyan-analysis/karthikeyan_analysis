@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { verifyPassword } from "./auth/passwordHash";
+import { findOneTimeLogin, redeemOneTimeLogin, resumeDeviceLogin } from "./auth/deviceLogin";
 import {
   evaluateIpPolicy,
   extractClientIp,
@@ -42,6 +43,8 @@ export {
  * studentPortalLogin — username + password sign-in for students (web & Android).
  *
  * Supports:
+ *   0. One-time logins from the admin, which register the student's phone or
+ *      computer, and `resume` for a device registered that way.
  *   1. Individual approved student accounts (scrypt hash + legacy plaintext fallback)
  *      with server-side IP-based blocking / allowlisting and IP history recording.
  *   2. Pending / rejected enrollment applications (restricted / blocked with clear message).
@@ -58,11 +61,20 @@ export const studentPortalLogin = onCall(
     const clientIp = extractClientIp(request.rawRequest as any);
     const userAgent = String(request.rawRequest?.headers?.["user-agent"] || "").slice(0, 200);
 
+    const db = admin.firestore();
+
+    if (request.data?.resume) {
+      return await resumeDeviceLogin(db, request.data.resume, clientIp);
+    }
+
     if (!rawInput || !password) {
       throw new HttpsError("invalid-argument", "Username and password are required.");
     }
 
-    const db = admin.firestore();
+    const oneTime = await findOneTimeLogin(db, username);
+    if (oneTime) {
+      return await redeemOneTimeLogin(db, oneTime, password, request.data?.device, clientIp);
+    }
 
     // 1. Try finding student by portalUsername
     let snap = await db
@@ -247,6 +259,15 @@ async function enforceStudentIp(
 ): Promise<void> {
   const secSnap = await db.collection("studentSecurity").doc(studentDocId).get();
   const policy = secSnap.exists ? (secSnap.data() as StudentSecurityPolicy) : null;
+
+  // "login" is the password path. It is off once a student has moved to one-time
+  // logins, so an old password that was passed around stops working.
+  if (source === "login" && secSnap.data()?.passwordLoginDisabled === true) {
+    throw new HttpsError(
+      "permission-denied",
+      "Password sign-in is switched off for your account. Use your registered device, or ask your admin for a one-time login.",
+    );
+  }
 
   if (clientIp) {
     await recordStudentIpEvent(db, studentDocId, clientIp, source).catch(() => {});

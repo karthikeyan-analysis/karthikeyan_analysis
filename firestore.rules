@@ -346,6 +346,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── One-time student logins and the devices registered with them ─────────
+    match /oneTimeLogins/{username} {
+      // Holds password hashes. Cloud Functions only.
+      allow read, write: if false;
+    }
+
+    match /studentDevices/{deviceId} {
+      // A signed-in phone watches its own record, to sign out when removed.
+      allow get: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
     match /securityAuditLogs/{logId} {
       allow read: if isAdmin();
       allow write: if false;

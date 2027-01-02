@@ -59,6 +59,7 @@ const TITLES: [string, string, ElementType][] = [
   ["/admin/batches", "Batch Management", Users],
   ["/admin/students", "Students", Users],
   ["/admin/enrollments", "Enrollments", Users],
+  ["/admin/student-logins", "One-Time Logins", Users],
   ["/admin/access-control", "IP & Temp Access", Shield],
   ["/admin/media", "Materials", NotebookText],
   ["/admin/public-registrations", "Public Registrations", Users],

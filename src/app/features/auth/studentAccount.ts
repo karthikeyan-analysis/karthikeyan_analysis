@@ -1,6 +1,12 @@
 import { signInWithCustomToken, type User } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../../../config/firebase";
+import {
+  clearDeviceBinding,
+  getDeviceDetails,
+  readDeviceBinding,
+  saveDeviceBinding,
+} from "./deviceLogin";
 
 /**
  * A username student's own permanent account (`portal_<studentDocId>`), so
@@ -17,6 +23,8 @@ export type PortalLoginResult =
       sessionType: "student";
       user: User;
       studentRecordId: string;
+      /** True when this browser is now registered by a one-time login. */
+      registeredDevice: boolean;
     }
   | {
       success: true;
@@ -39,6 +47,8 @@ interface ServerLoginResponse {
   tempCredentialId?: string;
   displayName?: string;
   studentId?: string;
+  /** Sent back by one-time logins only. */
+  device?: { type: string; bindingId: string };
 }
 
 /**
@@ -46,6 +56,7 @@ interface ServerLoginResponse {
  *   - Individual accounts (scrypt hash + legacy fallback + IP block/allow rules)
  *   - Pending/rejected enrollment application status
  *   - Temporary shared batch credentials (unique UID per login)
+ *   - One-time logins, which register this browser to the student
  */
 export async function signInStudentWithServer(
   username: string,
@@ -53,10 +64,10 @@ export async function signInStudentWithServer(
 ): Promise<PortalLoginResult> {
   try {
     const login = httpsCallable<
-      { username: string; password: string },
+      { username: string; password: string; device: unknown },
       ServerLoginResponse
     >(functions, "studentPortalLogin");
-    const { data } = await login({ username, password });
+    const { data } = await login({ username, password, device: getDeviceDetails() });
     const { user } = await signInWithCustomToken(auth, data.customToken);
 
     if (data.sessionType === "temp" && data.tempSessionId && data.tempBatchId) {
@@ -72,17 +83,49 @@ export async function signInStudentWithServer(
       };
     }
 
+    const studentRecordId = data.studentRecordId || user.uid.replace(/^portal_/, "");
+    if (data.device) {
+      saveDeviceBinding({
+        studentRecordId,
+        bindingId: data.device.bindingId,
+        name: data.displayName || "",
+      });
+    }
     return {
       success: true,
       sessionType: "student",
       user,
-      studentRecordId: data.studentRecordId || user.uid.replace(/^portal_/, ""),
+      studentRecordId,
+      registeredDevice: !!data.device,
     };
   } catch (err: any) {
     return {
       success: false,
       error: err?.message || "Invalid username or password.",
     };
+  }
+}
+
+/** Signs a registered browser back in with its own key, without a password. */
+export async function resumeRegisteredDevice(): Promise<
+  { success: true; user: User } | { success: false; error: string }
+> {
+  const binding = readDeviceBinding();
+  const device = getDeviceDetails();
+  if (!binding || !device) {
+    return { success: false, error: "This browser is not registered." };
+  }
+  try {
+    const resume = httpsCallable<unknown, ServerLoginResponse>(functions, "studentPortalLogin");
+    const { data } = await resume({
+      resume: { studentRecordId: binding.studentRecordId, device },
+    });
+    const { user } = await signInWithCustomToken(auth, data.customToken);
+    return { success: true, user };
+  } catch (err: any) {
+    // Only the server saying so forgets the device, never a bad connection.
+    if (err?.details?.reason === "device_removed") clearDeviceBinding();
+    return { success: false, error: err?.message || "Could not sign in. Try again." };
   }
 }
 

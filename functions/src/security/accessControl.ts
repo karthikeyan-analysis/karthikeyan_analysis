@@ -5,6 +5,14 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { assertFullAdmin } from "../liveClasses/coHostAccounts";
 import { hashPassword } from "../auth/passwordHash";
 import {
+  cancelOneTimeLogin,
+  checkDeviceSession,
+  createOneTimeLogins,
+  listDeviceLogins,
+  removeStudentDevices,
+  setPasswordLogin,
+} from "../auth/deviceLogin";
+import {
   evaluateIpPolicy,
   extractClientIp,
   ipMatchesRule,
@@ -101,6 +109,7 @@ async function revokeStudentTokens(
  *   1) Per-student IP-based blocking / allowlisting & forced sign-out
  *   2) Temporary shared batch credentials (create, list, revoke, kick session, block session IP)
  *   3) Recent security audit logs
+ *   4) One-time student logins and the devices registered with them
  *
  * Consolidated into one callable to keep Cloud Run CPU quota usage minimal.
  */
@@ -279,6 +288,8 @@ export const manageAccessSecurity = onCall(
           },
           { merge: true },
         );
+        // Otherwise a registered device would sign itself straight back in.
+        await removeStudentDevices(db, studentDocId, ["phone", "web"], adminActor);
         const revokedCount = await revokeStudentTokens(db, studentDocId);
         await writeSecurityAuditLog(db, {
           type: "student_force_logout",
@@ -287,6 +298,34 @@ export const manageAccessSecurity = onCall(
           revokedCount,
         });
         return { studentDocId, revokedCount };
+      }
+
+      // ── ONE-TIME STUDENT LOGINS & REGISTERED DEVICES ──────────────────────
+      case "createOneTimeLogins":
+        return createOneTimeLogins(db, request.data, adminActor);
+
+      case "listDeviceLogins":
+        return listDeviceLogins(db);
+
+      case "cancelOneTimeLogin":
+        return cancelOneTimeLogin(db, request.data?.username, adminActor);
+
+      case "removeStudentDevice": {
+        const studentDocId = str(request.data?.studentDocId);
+        const type = request.data?.deviceType;
+        if (!studentDocId || (type !== "phone" && type !== "web")) {
+          throw new HttpsError("invalid-argument", "studentDocId and deviceType are required.");
+        }
+        const removed = await removeStudentDevices(db, studentDocId, [type], adminActor);
+        return { studentDocId, removed };
+      }
+
+      case "setStudentPasswordLogin": {
+        const studentDocId = str(request.data?.studentDocId);
+        if (!studentDocId) {
+          throw new HttpsError("invalid-argument", "studentDocId is required.");
+        }
+        return setPasswordLogin(db, studentDocId, request.data?.enabled !== false, adminActor);
       }
 
       // ── TEMPORARY SHARED BATCH CREDENTIALS ────────────────────────────────
@@ -691,6 +730,26 @@ export const verifyStudentAccess = onCall(
 
     if (clientIp) {
       await recordStudentIpEvent(db, studentDocId, clientIp, source).catch(() => {});
+    }
+
+    // A registered device must still be registered.
+    const bindingId = str(request.auth.token?.bindingId);
+    if (bindingId) {
+      const device = await checkDeviceSession(db, {
+        studentDocId,
+        bindingId,
+        deviceType: str(request.auth.token?.deviceType),
+        device: request.data?.device,
+        ip: clientIp,
+      });
+      if (!device.allowed) return { ...device, ip: clientIp };
+    } else if (uid.startsWith("portal_") && secSnap.data()?.passwordLoginDisabled === true) {
+      return {
+        allowed: false,
+        reason: "password_off",
+        ip: clientIp,
+        message: "Password sign-in is switched off for your account. Ask your admin for a one-time login.",
+      };
     }
 
     const ipCheck = evaluateIpPolicy(clientIp, policy);

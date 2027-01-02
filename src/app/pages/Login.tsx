@@ -13,6 +13,7 @@ import {
 } from "../components/ui/card";
 import { AlertCircle, KeyRound, Smartphone, User, Lock } from "lucide-react";
 import type { UserRole } from "../context/AuthContext";
+import { readDeviceBinding } from "../features/auth/deviceLogin";
 import {
   DEFAULT_PORTAL_LOGIN_SETTINGS,
   getPortalLoginSettings,
@@ -71,12 +72,16 @@ export default function Login({ role = "student" }: LoginProps) {
   const [portalUsername, setPortalUsername] = useState("");
   const [portalPassword, setPortalPassword] = useState("");
 
-  const { user, login, loginStudentWithGoogle, loginStudentWithUsername, loading: authLoading } = useAuth();
+  const { user, login, loginStudentWithGoogle, loginStudentWithUsername, continueOnThisDevice, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const [binding, setBinding] = useState(() => (role === "student" ? readDeviceBinding() : null));
+  const [removedNotice, setRemovedNotice] = useState(false);
 
   useEffect(() => {
-    if (sessionStorage.getItem("ka_kicked_reason") === "other_device") {
-      setKickedNotice(true);
+    const reason = sessionStorage.getItem("ka_kicked_reason");
+    if (reason === "other_device") setKickedNotice(true);
+    if (reason === "device_removed") setRemovedNotice(true);
+    if (reason === "other_device" || reason === "device_removed") {
       sessionStorage.removeItem("ka_kicked_reason");
     }
     const googleError = consumeGoogleLoginError();
@@ -173,6 +178,20 @@ export default function Login({ role = "student" }: LoginProps) {
       setError(err?.message || "Google sign-in failed. Please try again.");
     } finally {
       setGoogleLoading(false);
+    }
+  };
+
+  const handleContinue = async () => {
+    setError("");
+    setUsernameLoading(true);
+    try {
+      const result = await continueOnThisDevice();
+      if (!result.success) {
+        setError(result.error || "Could not sign in.");
+        setBinding(readDeviceBinding());
+      }
+    } finally {
+      setUsernameLoading(false);
     }
   };
 
@@ -305,6 +324,25 @@ export default function Login({ role = "student" }: LoginProps) {
               )}
 
               <div className="space-y-3">
+                {removedNotice && (
+                  <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    This device was removed from your account. Ask your admin for a new one-time login.
+                  </p>
+                )}
+                {binding && (
+                  <Button
+                    id="student-continue-btn"
+                    type="button"
+                    className="w-full h-12 text-base font-semibold bg-indigo-600 hover:bg-indigo-700"
+                    disabled={usernameLoading || authLoading}
+                    onClick={handleContinue}
+                  >
+                    <Smartphone className="w-5 h-5 mr-2 shrink-0" />
+                    <span className="truncate">
+                      {usernameLoading ? "Signing in..." : `Continue as ${binding.name || "student"}`}
+                    </span>
+                  </Button>
+                )}
                 {/* ── Google Login (always shown first) ── */}
                 {STUDENT_GOOGLE_LOGIN_ENABLED && studentLoginMode === "google" && (
                   <>
@@ -360,7 +398,8 @@ export default function Login({ role = "student" }: LoginProps) {
                             <Input
                               id="portal-username"
                               type="text"
-                              placeholder="e.g. ka-0042"
+                              placeholder="e.g. ka-7hq2mx"
+                              autoCapitalize="none"
                               value={portalUsername}
                               onChange={(e) => setPortalUsername(e.target.value)}
                               required

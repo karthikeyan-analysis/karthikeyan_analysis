@@ -6,7 +6,19 @@ import { assertFullAdmin } from "../liveClasses/coHostAccounts";
 import { hashPassword } from "../auth/passwordHash";
 
 const INVITE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const BALANCE_FEE_DAYS = 28;
+const BALANCE_FEE_DAYS = 30;
+const COMMUNITIES = ["General", "BC", "BC(M)", "MBC", "SC", "ST"];
+const MARITAL_STATUSES = ["Married", "Unmarried"];
+const TN_DISTRICTS = [
+  "Ariyalur", "Chengalpattu", "Chennai", "Coimbatore", "Cuddalore",
+  "Dharmapuri", "Dindigul", "Erode", "Kallakurichi", "Kancheepuram",
+  "Kanniyakumari", "Karur", "Krishnagiri", "Madurai", "Mayiladuthurai",
+  "Nagapattinam", "Namakkal", "Nilgiris", "Perambalur", "Pudukkottai",
+  "Ramanathapuram", "Ranipet", "Salem", "Sivaganga", "Tenkasi",
+  "Thanjavur", "Theni", "Thoothukudi", "Tiruchirappalli", "Tirunelveli",
+  "Tirupathur", "Tiruppur", "Tiruvallur", "Tiruvannamalai", "Tiruvarur",
+  "Vellore", "Viluppuram", "Virudhunagar",
+];
 const WORK_STATUSES = [
   "Government Employee",
   "Private Employee",
@@ -68,20 +80,6 @@ function validatePercentage(pct: string, label: string, required: boolean, error
   if (!Number.isFinite(n) || n < 0 || n > 100) {
     errors.push(`${label} must be between 0 and 100.`);
   }
-}
-
-function generateReadablePassword(): string {
-  const num = crypto.randomInt(1000, 10000);
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const c1 = chars[crypto.randomInt(0, chars.length)];
-  const c2 = chars[crypto.randomInt(0, chars.length)];
-  return `Pass@${num}${c1}${c2}`;
-}
-
-function generateCandidateUsername(year: number, attempt: number): string {
-  const rand = crypto.randomInt(1000, 10000);
-  const extra = attempt > 2 ? crypto.randomBytes(2).toString("hex") : "";
-  return `ka-${year}-${rand}${extra}`.toLowerCase();
 }
 
 /**
@@ -238,15 +236,14 @@ export const checkUsernameAvailable = onCall(
  * Server-side enrollment submission:
  * - Validates every required PDF field & format
  * - Atomically enforces 10-minute invite expiry & one-time submission
- * - Atomically guarantees unique username & auto-generated Student ID
- * - Stores securely hashed password (scrypt); never stores plaintext password
+ * - Atomically allocates the Student ID
+ * - Creates no login: the admin issues a one-time login after approval
  */
 export const submitEnrollmentApplication = onCall(
   { cors: true, invoker: "public" },
   async (request) => {
     const payload = request.data || {};
     const inviteToken = str(payload.inviteToken);
-    const preferredUsername = str(payload.preferredUsername).toLowerCase();
 
     const p = payload.personalDetails || {};
     const a = payload.addressDetails || {};
@@ -263,9 +260,11 @@ export const submitEnrollmentApplication = onCall(
     const whatsappNo = str(p.whatsappNo);
     const email = str(p.email).toLowerCase();
     const photoURL = str(p.photoURL);
+    const community = str(p.community);
 
     const doorNo = str(a.doorNo);
     const streetName = str(a.streetName || a.streetNagar);
+    const taluk = str(a.taluk);
     const city = str(a.city || a.taluk);
     const district = str(a.district);
     const pincode = str(a.pincode);
@@ -275,6 +274,7 @@ export const submitEnrollmentApplication = onCall(
     const eduRecords: Array<Record<string, string>> = [];
 
     const workStatus = str(d.workStatus);
+    const maritalStatus = str(d.maritalStatus);
     const postName = str(d.postName);
     const departmentName = str(d.departmentName);
 
@@ -298,10 +298,12 @@ export const submitEnrollmentApplication = onCall(
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       errors.push("A valid Email Address is required.");
     }
+    if (!COMMUNITIES.includes(community)) errors.push("Community is required.");
     if (!doorNo) errors.push("Door No. is required.");
     if (!streetName) errors.push("Street Name is required.");
+    if (!taluk) errors.push("Taluk is required.");
     if (!city) errors.push("City is required.");
-    if (!district) errors.push("District is required.");
+    if (!TN_DISTRICTS.includes(district)) errors.push("District is required.");
     if (!/^\d{6}$/.test(pincode)) {
       errors.push("PIN Code must be exactly 6 digits.");
     }
@@ -321,18 +323,24 @@ export const submitEnrollmentApplication = onCall(
       if (degree && (key === "mPhil" || key === "phd") && !subject) {
         errors.push(`${label} subject is required.`);
       }
+      // PSTM (studied in Tamil medium) is asked for the UG and PG degrees only.
+      const pstm = degree && !fixedDegree ? str(detail.pstm) : "";
+      if (degree && !fixedDegree && pstm !== "Yes" && pstm !== "No") {
+        errors.push(`Select PSTM Yes or No for ${label}.`);
+      }
       if (degree) {
         validateYear(passingYear, `${label} Passing Year`, true, errors);
         validatePercentage(percentage, `${label} Percentage of Marks`, true, errors);
         eduRecords.push({
           tier: label, degree, major: subject, percentage, percentageOfMarks: percentage,
-          passingYear, yearOfPassing: passingYear, pstm: "No",
+          passingYear, yearOfPassing: passingYear, pstm: pstm || "No",
         });
       }
       qualifications[key] = {
         degree, passingYear, percentage,
         ...(fixedDegree ? { completed } : {}),
         ...(subject ? { subject } : {}),
+        ...(pstm ? { pstm } : {}),
       };
     }
 
@@ -340,6 +348,7 @@ export const submitEnrollmentApplication = onCall(
     if (!WORK_STATUSES.includes(workStatus as any)) {
       errors.push("Current Work Status is required.");
     }
+    if (!MARITAL_STATUSES.includes(maritalStatus)) errors.push("Marital Status is required.");
     if (workStatus === "Government Employee") {
       if (!postName) errors.push("Post Name is required for Government Employees.");
       if (!departmentName) errors.push("Department is required for Government Employees.");
@@ -382,19 +391,6 @@ export const submitEnrollmentApplication = onCall(
 
     const year = new Date().getFullYear();
     const formRef = db.collection("enrollmentForms").doc();
-    const password = generateReadablePassword();
-    const passwordHash = hashPassword(password);
-
-    // Pre-check preferredUsername against existing students/enrollmentForms outside tx too
-    if (preferredUsername) {
-      const [existingStudents, existingForms] = await Promise.all([
-        db.collection("students").where("portalUsername", "==", preferredUsername).limit(1).get(),
-        db.collection("enrollmentForms").where("portalUsername", "==", preferredUsername).limit(1).get(),
-      ]);
-      if (!existingStudents.empty || !existingForms.empty) {
-        throw new HttpsError("already-exists", "This username is already taken.");
-      }
-    }
 
     const result = await db.runTransaction(async (tx) => {
       // 1. Validate & reserve invite token (if provided)
@@ -435,41 +431,10 @@ export const submitEnrollmentApplication = onCall(
         : 1;
       const studentId = `STU-${year}-${String(nextCount).padStart(4, "0")}`;
 
-      // 3. Allocate unique username atomically via usernames/{username}
-      let username = "";
-      if (preferredUsername) {
-        const uRef = db.collection("usernames").doc(preferredUsername);
-        const uSnap = await tx.get(uRef);
-        if (uSnap.exists) {
-          throw new HttpsError("already-exists", "This username is already taken.");
-        }
-        username = preferredUsername;
-      } else {
-        for (let attempt = 0; attempt < 10; attempt++) {
-          const candidate = generateCandidateUsername(year, attempt);
-          const uRef = db.collection("usernames").doc(candidate);
-          const uSnap = await tx.get(uRef);
-          if (!uSnap.exists) {
-            username = candidate;
-            break;
-          }
-        }
-        if (!username) {
-          username = `ka-${year}-${formRef.id.slice(0, 6).toLowerCase()}`;
-        }
-      }
-
       const now = FieldValue.serverTimestamp();
       const nowIso = new Date().toISOString();
 
       tx.set(counterRef, { count: nextCount, updatedAt: now }, { merge: true });
-      tx.set(db.collection("usernames").doc(username), {
-        username,
-        formId: formRef.id,
-        studentId,
-        createdAt: now,
-      });
-
       const docData = {
         batchId,
         batchName,
@@ -481,9 +446,6 @@ export const submitEnrollmentApplication = onCall(
         submittedBy: email,
         submittedAt: now,
         submittedAtIso: nowIso,
-        portalUsername: username,
-        portalPasswordHash: passwordHash,
-        // Never write plaintext portalPassword
         studentId,
         inviteToken: inviteToken || "",
         formVersion: "pdf-2027",
@@ -494,6 +456,7 @@ export const submitEnrollmentApplication = onCall(
           fatherName,
           gender,
           email,
+          community,
           mobileNo,
           whatsappNo,
           photoURL,
@@ -503,7 +466,7 @@ export const submitEnrollmentApplication = onCall(
           streetName,
           streetNagar: streetName,
           city,
-          taluk: str(a.taluk) || city,
+          taluk,
           district,
           pincode,
           state: str(a.state) || "Tamil Nadu",
@@ -514,7 +477,7 @@ export const submitEnrollmentApplication = onCall(
         },
         demographicDetails: {
           dateOfBirth,
-          maritalStatus: str(d.maritalStatus),
+          maritalStatus,
           workStatus,
           postName: workStatus === "Government Employee" ? postName : "",
           departmentName: workStatus === "Government Employee" ? departmentName : "",
@@ -522,7 +485,7 @@ export const submitEnrollmentApplication = onCall(
         },
         otherDetails: {
           dateOfBirth,
-          maritalStatus: str(d.maritalStatus),
+          maritalStatus,
           workStatus,
           postName: workStatus === "Government Employee" ? postName : "",
           departmentName: workStatus === "Government Employee" ? departmentName : "",
@@ -561,17 +524,12 @@ export const submitEnrollmentApplication = onCall(
 
       return {
         formId: formRef.id,
-        username,
-        studentId,
         balanceDueDate,
         submittedAtIso: nowIso,
       };
     });
 
-    return {
-      ...result,
-      password, // Returned ONCE on submission so student can save it
-    };
+    return result;
   },
 );
 
@@ -645,6 +603,7 @@ export const approveEnrollmentApplication = onCall(
       address: {
         doorNo: str(a.doorNo),
         streetName: str(a.streetName || a.streetNagar),
+        taluk: str(a.taluk),
         city: str(a.city || a.taluk),
         district: str(a.district),
         pincode: str(a.pincode),
@@ -688,7 +647,7 @@ export const approveEnrollmentApplication = onCall(
         approvedBy: adminEmail,
         batchId: targetBatchId,
         batchIds: mergedBatchIds,
-        portalUsername: existingData.portalUsername || portalUsername,
+        ...(existingData.portalUsername || !portalUsername ? {} : { portalUsername }),
         ...(existingData.portalPasswordHash
           ? {}
           : portalPasswordHash
@@ -705,8 +664,7 @@ export const approveEnrollmentApplication = onCall(
         name: studentName,
         email,
         studentId,
-        portalUsername,
-        portalPasswordHash,
+        ...(portalUsername ? { portalUsername, portalPasswordHash } : {}),
         status: "active",
         approvalStatus: "approved",
         batchId: targetBatchId,
@@ -871,6 +829,12 @@ export const setStudentPortalCredentials = onCall(
         updatedAt: new Date().toISOString(),
       });
     });
+
+    // A password the admin has just set is meant to work.
+    await db
+      .collection("studentSecurity")
+      .doc(studentDocId)
+      .set({ studentDocId, passwordLoginDisabled: false }, { merge: true });
 
     return { studentDocId, username };
   },

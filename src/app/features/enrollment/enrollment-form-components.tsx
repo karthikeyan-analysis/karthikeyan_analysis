@@ -1377,36 +1377,18 @@ export function EnrollmentFormPreview({ form }: EnrollmentFormPreviewProps) {
 
   return (
     <div className="space-y-6 text-sm">
-      {/* Credentials Banner for Admin */}
+      {/* Roll number and approval status */}
       <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <span className="text-xs font-bold text-indigo-800 uppercase tracking-wide">
-            Generated Student Credentials
+            Student
           </span>
           <div className="text-sm font-semibold text-slate-900 mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            {form.studentId && (
-              <span>
-                ID:{" "}
-                <code className="bg-white px-2 py-0.5 rounded border border-indigo-200 font-mono text-indigo-700">
-                  {form.studentId}
-                </code>
-              </span>
-            )}
             <span>
-              Username:{" "}
+              ID:{" "}
               <code className="bg-white px-2 py-0.5 rounded border border-indigo-200 font-mono text-indigo-700">
-                {form.portalUsername}
+                {form.studentId || "—"}
               </code>
-            </span>
-            <span>
-              Password:{" "}
-              <span className="text-xs font-medium text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
-                {form.portalPasswordHash
-                  ? "Hidden (hashed)"
-                  : form.portalPassword
-                    ? "Legacy (reset in Students)"
-                    : "Not set"}
-              </span>
             </span>
           </div>
         </div>

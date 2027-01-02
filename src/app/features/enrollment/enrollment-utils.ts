@@ -627,14 +627,11 @@ export async function validateEnrollmentLink(token: string): Promise<{
 /** Server-side: submit enrollment application with full validation, one-time link & hashing. */
 export async function submitBatchEnrollment(data: EnrollmentFormDTO): Promise<{
   formId: string;
-  username: string;
-  password: string;
-  studentId: string;
   balanceDueDate?: string;
 }> {
   const fn = httpsCallable<
     EnrollmentFormDTO,
-    { formId: string; username: string; password: string; studentId: string; balanceDueDate?: string }
+    { formId: string; balanceDueDate?: string }
   >(functions, "submitEnrollmentApplication");
   const res = await fn(data);
   return res.data;

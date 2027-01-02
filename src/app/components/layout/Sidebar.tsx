@@ -55,6 +55,7 @@ const ADMIN_MENU: Entry[] = [
     items: [
       { to: "/admin/students", label: "All Students" },
       { to: "/admin/enrollments", label: "Batch Enrollment" },
+      { to: "/admin/student-logins", label: "One-Time Logins" },
       { to: "/admin/access-control", label: "IP & Temp Access" },
       { to: "/admin/public-registrations", label: "Public Registrations" },
     ],

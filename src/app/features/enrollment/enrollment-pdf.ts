@@ -9,6 +9,7 @@ import {
 } from "./enrollment-types";
 import { formatDegreeName } from "./enrollment-form-components";
 import bannerImage from "../../../banner.jpeg";
+import { ADMISSION_TERMS_2027 } from "./admission-terms-2027";
 
 function fmt(val?: string) {
   return val?.trim() || "—";
@@ -95,6 +96,7 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
         <td>${label}</td>
         <td>${fmt(q.subject ? `${q.degree} - ${q.subject}` : q.degree)}</td>
         <td>${q.percentage ? `${q.percentage}%` : "—"}</td>
+        <td>${q.pstm || "—"}</td>
         <td>${fmt(q.passingYear)}</td>
       </tr>`,
         )
@@ -311,26 +313,30 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
     padding: 3px 5px;
   }
 
-  /* ── Single-page sheet ──
-     #sheet is exactly one A4 printable area. #flow holds all content and is
-     scaled by the script below so it always fills the page (never overflows
-     to a 2nd page, never leaves a big blank area). */
-  html, body { width: 190mm; height: 283mm; overflow: hidden; }
-  #sheet {
+  /* ── Two A4 sheets: details on page 1, terms and signature on page 2 ──
+     Each .sheet is exactly one printable area. Its .flow is scaled by the
+     script below so it fills that page without spilling onto another. */
+  html, body { width: 190mm; }
+  .sheet {
     width: 190mm;
     height: 283mm;
     overflow: hidden;
     position: relative;
-    break-after: avoid;
-    page-break-after: avoid;
   }
-  #flow {
+  .sheet + .sheet {
+    break-before: page;
+    page-break-before: always;
+  }
+  .flow {
     transform-origin: top left;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
   }
-  #flow > .section { margin-bottom: 0; }
+  .flow > .section { margin-bottom: 0; }
+
+  .terms-2027 { list-style: none; font-size: 7pt; color: #1e293b; margin-top: 4px; }
+  .terms-2027 li { padding: 2.5px 0; border-bottom: 1px solid #e2e8f0; line-height: 1.3; }
 
   /* ── Terms ── */
   .terms-list {
@@ -396,8 +402,8 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
 </style>
 </head>
 <body>
-<div id="sheet">
-<div id="flow">
+<div class="sheet">
+<div class="flow">
 
 <div class="banner-wrap">
   <img src="${bannerUrl}" alt="Karthikeyan Analysis Study Circle" class="banner-img" />
@@ -409,8 +415,6 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
     <div class="header-title">${fmt(p.studentName)}</div>
     <div class="header-sub">Batch: <strong>${fmt(b.batchName || form.batchName || form.courseName || "TNPSC Course")}</strong></div>
     <div class="meta-pills">
-      <span class="meta-pill"><strong>Student ID:</strong> ${fmt(form.studentId || (form.id ? form.id.slice(-8).toUpperCase() : "PENDING"))}</span>
-      <span class="meta-pill"><strong>Username:</strong> ${fmt(form.portalUsername || "—")}</span>
       <span class="meta-pill"><strong>Status:</strong> ${fmt((form.approvalStatus || form.status || "Pending").toUpperCase())}</span>
     </div>
   </div>
@@ -426,6 +430,7 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
     ${row("Father's Name", fmt(p.fatherName))}
     ${row("Date of Birth", fmt((p as any).dateOfBirth || o.dateOfBirth ? longDate((p as any).dateOfBirth || o.dateOfBirth) : undefined))}
     ${row("Gender", fmt(p.gender ? p.gender.charAt(0).toUpperCase() + p.gender.slice(1) : "Male"))}
+    ${(p as any).community ? row("Community", fmt((p as any).community)) : ""}
     ${row("Mobile Number", fmt(p.mobileNo))}
     ${row("WhatsApp Number", fmt(p.whatsappNo))}
     ${p.telegramNo ? row("Telegram No.", fmt(p.telegramNo)) : ""}
@@ -439,6 +444,7 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
   <div class="fields">
     ${row("Door No.", fmt(a.doorNo))}
     ${row("Street Name", fmt(a.streetName || (a as any).streetNagar))}
+    ${a.taluk ? row("Taluk", fmt(a.taluk)) : ""}
     ${row("City", fmt((a as any).city || (a as any).taluk))}
     ${row("District", fmt(a.district))}
     ${row("PIN Code", fmt(a.pincode))}
@@ -458,6 +464,7 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
                  <th>Qualification</th>
                  <th>Degree / Details</th>
                  <th>Percentage of Marks</th>
+                 <th>PSTM</th>
                  <th>Passing Year</th>
                </tr>
              </thead>
@@ -480,12 +487,12 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
 
 <!-- Employment / Work Status -->
 <div class="section">
-  <div class="section-title">Employment / Work Status</div>
+  <div class="section-title">Employment &amp; Marital Status</div>
   <div class="fields">
     ${row("Current Work Status", fmt(workStatusLabel[o.workStatus] || o.workStatus))}
     ${o.postName ? row("Post Name", fmt(o.postName)) : ""}
     ${(o as any).departmentName ? row("Department", fmt((o as any).departmentName)) : ""}
-    ${!isPdfV2 && o.maritalStatus ? row("Marital Status", fmt(o.maritalStatus)) : ""}
+    ${o.maritalStatus ? row("Marital Status", fmt(o.maritalStatus)) : ""}
     ${!isPdfV2 && (o as any).previousTnpscExperience ? row("Previous TNPSC Exam", fmt((o as any).previousTnpscExperience)) : ""}
   </div>
 </div>
@@ -500,21 +507,36 @@ export function downloadEnrollmentPDF(form: EnrollmentForm): void {
     ${b.batchName || form.batchName ? row("Assigned Batch", fmt(b.batchName || form.batchName)) : ""}
     ${row("Date of Admission", b.dateOfAdmission ? longDate(b.dateOfAdmission) : "—")}
     ${row("Fee Payment Status", b.feeStatus ? FEE_STATUS_LABEL[b.feeStatus] || b.feeStatus : "—")}
-    ${b.balanceDueDate ? row("Balance Fee Payment Deadline", `${longDate(b.balanceDueDate)} (28 days from the date of admission.)`) : ""}
+    ${b.balanceDueDate ? row("Balance Fee Payment Deadline", longDate(b.balanceDueDate)) : ""}
     ${b.dateOfPayment ? row("Date of Payment", fmtDate(b.dateOfPayment)) : ""}
     ${b.modeOfTransaction ? row("Mode of Transaction", fmt(modeLabel[b.modeOfTransaction] || b.modeOfTransaction)) : ""}
     ${b.transactionId ? row("Transaction ID / UTR", fmt(b.transactionId)) : ""}
   </div>
 </div>
 
+</div><!-- /.flow -->
+</div><!-- /page 1 -->
+
+<div class="sheet">
+<div class="flow">
+
+<!-- 04. Terms & Conditions (page 2) -->
 ${is2027 ? `
 <div class="section">
-  <div class="section-title">Terms &amp; Conditions 2027</div>
-  <p>${t.agreedAllTerms ? "Accepted" : "Not accepted"} ? <a href="${termsUrl}">Open the original Terms &amp; Conditions PDF</a></p>
+  <div class="section-title">04 — Terms &amp; Conditions 2027</div>
+  <p>${t.agreedAllTerms ? "Accepted" : "Not accepted"} &mdash; <a href="${termsUrl}">Open the original Terms &amp; Conditions PDF</a></p>
+  <ol class="terms-2027">
+    ${ADMISSION_TERMS_2027.map(
+      (term, i) => `<li>
+      <strong>${t.agreedAllTerms ? "☑" : "☐"} ${i + 1}. ${term.title} / ${term.titleTa}</strong>
+      <div>${term.text}</div>
+      <div lang="ta">${term.textTa}</div>
+    </li>`,
+    ).join("")}
+  </ol>
 </div>` : `
-<!-- 06. Declaration & Confirmation -->
 <div class="section">
-  <div class="section-title">06 — Declaration &amp; Confirmation</div>
+  <div class="section-title">04 — Terms &amp; Conditions</div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
     <span style="font-size:8.5pt;font-weight:600;color:${termsAgreed >= activeTerms.length || t.agreedAllTerms ? "#16a34a" : "#dc2626"};">
       ${termsAgreed >= activeTerms.length || t.agreedAllTerms ? `${activeTerms.length} / ${activeTerms.length} terms agreed` : `${termsAgreed} / ${activeTerms.length} terms agreed`}
@@ -554,18 +576,17 @@ ${is2027 ? `
   </div>
 </div>
 
-</div><!-- /#flow -->
-</div><!-- /#sheet -->
+</div><!-- /.flow -->
+</div><!-- /page 2 -->
 
 <script>
-  // Fit all content onto exactly ONE A4 page and stretch it to fill the page.
+  // Fit each sheet's content onto its own A4 page and stretch it to fill it.
   // 1) find the largest scale (0.4x – 1.35x) at which the content still fits,
-  // 2) then give #flow the full page height so the sections are spaced evenly
-  //    (flex space-between) and the signature block sits at the page bottom.
-  function fitToOnePage() {
-    var sheet = document.getElementById("sheet");
-    var flow = document.getElementById("flow");
-    if (!sheet || !flow) return;
+  // 2) then give .flow the full page height so the sections are spaced evenly
+  //    (flex space-between) and the signature block sits at the bottom of page 2.
+  function fitSheet(sheet) {
+    var flow = sheet.querySelector(".flow");
+    if (!flow) return;
     var W = sheet.clientWidth;
     var H = sheet.clientHeight;
     function fits(z) {
@@ -586,10 +607,13 @@ ${is2027 ? `
     fits(lo);
     flow.style.height = H / lo + "px";
   }
+  function fitPages() {
+    document.querySelectorAll(".sheet").forEach(fitSheet);
+  }
   window.addEventListener("load", function () {
-    fitToOnePage();
+    fitPages();
     setTimeout(function () {
-      fitToOnePage();
+      fitPages();
       window.focus();
       window.print();
     }, 250);
@@ -607,5 +631,5 @@ ${is2027 ? `
   win.document.close();
   win.focus();
   // Printing is triggered from the page's own load handler (after images load
-  // and the layout has been fitted to a single page).
+  // and the layout has been fitted to its two pages).
 }
