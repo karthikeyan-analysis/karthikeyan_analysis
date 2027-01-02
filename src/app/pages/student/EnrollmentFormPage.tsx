@@ -29,6 +29,7 @@ import {
   balanceDueDateFor,
   longDate,
 } from "../../features/enrollment/enrollment-types";
+import { ADMISSION_TERMS_2027 } from "../../features/enrollment/admission-terms-2027";
 import type {
   EnrollmentFormDTO,
   QualificationBlock,
@@ -83,6 +84,13 @@ function YesNoOptions({ name, value, onChange }: {
     ))}
   </div>;
 }
+
+// Every box has to be ticked: the 16 numbered terms, then the applicant's own two declarations.
+const DECLARATIONS = [
+  ...ADMISSION_TERMS_2027,
+  { title: "", titleTa: "", text: "I confirm that all information provided in this application is accurate.", textTa: "" },
+  { title: "", titleTa: "", text: "I agree to follow all institute rules, regulations and instructions.", textTa: "" },
+];
 
 export default function PublicEnrollmentForm() {
   const params = useParams<{ token?: string; batchId?: string }>();
@@ -167,7 +175,9 @@ export default function PublicEnrollmentForm() {
   const [transactionId, setTransactionId] = useState("");
 
   // 06 — Declaration & Confirmation
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [ticked, setTicked] = useState<boolean[]>(() => DECLARATIONS.map(() => false));
+  const tickedCount = ticked.filter(Boolean).length;
+  const acceptedTerms = tickedCount === DECLARATIONS.length;
   const balanceDueDate = useMemo(
     () => balanceDueDateFor(dateOfAdmission, feeStatus),
     [dateOfAdmission, feeStatus],
@@ -371,7 +381,7 @@ export default function PublicEnrollmentForm() {
       errs.push("Select the year and batch type of your previous enrollment.");
     }
     if (!dateOfAdmission) errs.push("Date of Admission is required.");
-    if (!acceptedTerms) errs.push("Please accept the Terms & Conditions 2027.");
+    if (!acceptedTerms) errs.push("Please tick every box in Declaration & Confirmation.");
 
     return errs;
   };
@@ -1251,22 +1261,36 @@ export default function PublicEnrollmentForm() {
 
             {/* ── 06 — Declaration & Confirmation ── */}
             <section className="space-y-4">
-              <h2 className={SECTION_HEAD_CLS}>Terms &amp; Conditions 2027</h2>
+              <h2 className={SECTION_HEAD_CLS}>06 — Declaration &amp; Confirmation</h2>
               <a href={ADMISSION_TERMS_URL} target="_blank" rel="noreferrer"
                 className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 underline">
                 <Download className="h-4 w-4" /> Open the original Terms &amp; Conditions PDF
               </a>
-              <div className="overflow-hidden rounded-xl border border-slate-200">
-                {[1, 2, 3].map((page) => (
-                  <img key={page} src={`/admission-terms/2027/page-${page}.png`}
-                    alt={`Terms & Conditions 2027, page ${page} of 3`} className="block w-full" loading="lazy" />
+              <p className="text-xs text-slate-600">Please read and accept each term individually:</p>
+              <div className="divide-y divide-slate-100 border-b border-slate-100">
+                {DECLARATIONS.map((term, i) => (
+                  <label key={i} className="flex cursor-pointer items-start gap-3 py-3 text-sm text-slate-700">
+                    <input type="checkbox" checked={ticked[i]}
+                      onChange={(e) => {
+                        const { checked } = e.target;
+                        setTicked((prev) => prev.map((v, j) => (j === i ? checked : v)));
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" />
+                    <span className="space-y-1">
+                      {term.title && (
+                        <span className="block font-semibold text-slate-900">
+                          {i + 1}. {term.title} / {term.titleTa}
+                        </span>
+                      )}
+                      <span className="block">{term.title ? "" : `${i + 1}. `}{term.text}</span>
+                      {term.textTa && <span className="block" lang="ta">{term.textTa}</span>}
+                    </span>
+                  </label>
                 ))}
               </div>
-              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-sm">
-                <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)}
-                  className="mt-1 h-4 w-4 accent-emerald-700" />
-                I have read and accept the Terms &amp; Conditions 2027.
-              </label>
+              <p className="text-xs font-semibold text-slate-600" aria-live="polite">
+                {tickedCount} / {DECLARATIONS.length} accepted
+              </p>
 
               <div className="pt-2 space-y-2.5">
                 <p className="text-xs font-bold text-slate-800">Final Submission</p>

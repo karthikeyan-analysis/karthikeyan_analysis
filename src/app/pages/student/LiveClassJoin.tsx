@@ -12,6 +12,13 @@ import {
   DialogFooter,
 } from "../../components/ui/dialog";
 import ParticipantVideoTile from "../../components/liveClasses/ParticipantVideoTile";
+import {
+  MeetButton,
+  MeetInfo,
+  MeetRoom,
+  meetTileClass,
+  panelStartsOpen,
+} from "../../components/liveClasses/MeetLayout";
 import { useLiveClassPresence } from "../../features/liveClasses/useLiveClassPresence";
 import {
   addDoubt,
@@ -110,6 +117,7 @@ function StudentCallInner({
   const isCameraOn = useObservableAsValue(camera.isBroadcasting$, false);
   const videoMandatory = cls.studentVideo !== "optional";
 
+  const [panelOpen, setPanelOpen] = useState(panelStartsOpen);
   const [doubts, setDoubts] = useState<LiveClassDoubt[]>([]);
   const [doubtText, setDoubtText] = useState("");
   const [sending, setSending] = useState(false);
@@ -311,7 +319,11 @@ function StudentCallInner({
     roster.find((p) => p.role === "co-host") ||
     null;
 
-  const renderTile = (p: LiveClassPresence, spotlighted?: boolean) => {
+  const renderTile = (
+    p: LiveClassPresence,
+    spotlighted?: boolean,
+    className: string = meetTileClass,
+  ) => {
     const isLocal = p.id === user!.id;
     return (
       <ParticipantVideoTile
@@ -324,115 +336,82 @@ function StudentCallInner({
         localVideoTrack$={isLocal ? camera.broadcastTrack$ : undefined}
         localAudioTrack$={isLocal ? mic.broadcastTrack$ : undefined}
         spotlighted={spotlighted}
+        className={className}
       />
     );
   };
 
-  return (
-    <div className="min-h-screen bg-slate-950 p-3 sm:p-5">
-      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
-        <div className="space-y-3">
-          {deviceError && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs sm:text-sm font-semibold text-rose-800 shadow-sm">
-              <span>{deviceError}</span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="bg-white font-bold text-xs h-7 shrink-0"
-                onClick={dismissDeviceError}
-              >
-                OK
-              </Button>
-            </div>
-          )}
+  const selfPresence: LiveClassPresence = roster.find((p) => p.id === user!.id) || {
+    id: user!.id,
+    name: user!.name,
+    role: "student",
+    sessionId: cls.id,
+    mutedByHost: false,
+    videoDisabledByHost: false,
+    updatedAt: new Date().toISOString(),
+  };
+  const mutedByHost = !!myPresence?.mutedByHost;
 
-          {(!isConnected ||
-            isReconnecting ||
-            (connectError && wasEverConnected)) && (
-            <div className="flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm font-semibold text-amber-900 shadow-sm animate-pulse">
-              <div className="flex items-center gap-2">
-                <Loader2 className="h-4 w-4 text-amber-600 animate-spin shrink-0" />
-                <span>
-                  {connectError ||
-                    "Live class connection interrupted. Auto-reconnecting in background…"}
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="border-amber-400 bg-white hover:bg-amber-100 text-amber-950 font-bold text-xs h-7 ml-2 shrink-0"
-                onClick={() => reconnect()}
-              >
-                🔄 Rejoin Live Class Now
-              </Button>
-            </div>
-          )}
+  const toggleMic = () => {
+    // The student has chosen, so connecting must not switch the mic back on.
+    micAutoStarted.current = true;
+    if (isMicOn) {
+      mic.stopBroadcasting();
+      mic.disableSource();
+    } else {
+      try {
+        mic.enableSource();
+      } catch {}
+      mic.startBroadcasting();
+    }
+  };
+  const toggleCamera = () => {
+    if (isCameraOn) {
+      camera.stopBroadcasting();
+      camera.disableSource();
+    } else {
+      camera.enableSource();
+      camera.startBroadcasting();
+    }
+  };
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-sm">
-            <div>
-              <p className="font-semibold text-slate-100">{cls.name}</p>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-xs text-slate-300">{cls.subject}</span>
-                <span role="status" className="rounded-full bg-slate-800 px-2 py-1 text-xs text-slate-100">{roster.length} in room</span>
-                {isConnected ? (
-                  <span className="inline-flex items-center text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 mr-1.5" />
-                    Connected
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => reconnect()}
-                    className="inline-flex items-center text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-300 hover:bg-amber-100 transition"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500 mr-1.5 animate-ping" />
-                    Reconnecting · Click to Rejoin
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold shadow-2xs">
-                <VideoIcon className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
-                <Mic className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
-                <span>
-                  {videoMandatory
-                    ? "Camera required ? Mic to host"
-                    : "Audio Active · Video is optional"}
-                </span>
-              </div>
-              {!videoMandatory && (
-                <Button
-                  size="sm"
-                  variant={isCameraOn ? "default" : "outline"}
-                  onClick={() => {
-                    if (isCameraOn) {
-                      camera.stopBroadcasting();
-                      camera.disableSource();
-                    } else {
-                      camera.enableSource();
-                      camera.startBroadcasting();
-                    }
-                  }}
-                >
-                  {isCameraOn ? (
-                    <VideoIcon className="mr-1 h-4 w-4" />
-                  ) : (
-                    <VideoOff className="mr-1 h-4 w-4" />
-                  )}
-                  {isCameraOn ? "Turn camera off" : "Turn camera on"}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => navigate("/student/live-classes")}
-              >
-                <PhoneOff className="mr-1 h-4 w-4" />
-                Leave
-              </Button>
-            </div>
+  const notices = (
+    <>
+      {deviceError && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs sm:text-sm font-semibold text-rose-800">
+          <span>{deviceError}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="bg-white font-bold text-xs h-7 shrink-0"
+            onClick={dismissDeviceError}
+          >
+            OK
+          </Button>
+        </div>
+      )}
+
+      {(!isConnected ||
+        isReconnecting ||
+        (connectError && wasEverConnected)) && (
+        <div className="flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs sm:text-sm font-semibold text-amber-900">
+          <div className="flex items-center gap-2">
+            <Loader2 className="h-4 w-4 text-amber-600 animate-spin shrink-0" />
+            <span>
+              {connectError ||
+                "Live class connection interrupted. Auto-reconnecting in background…"}
+            </span>
           </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-amber-400 bg-white hover:bg-amber-100 text-amber-950 font-bold text-xs h-7 ml-2 shrink-0"
+            onClick={() => reconnect()}
+          >
+            Rejoin
+          </Button>
+        </div>
+      )}
 
           {/* Test banner ONLY if host explicitly launched a test */}
           {cls.liveTestId &&
@@ -472,30 +451,27 @@ function StudentCallInner({
               {hostNotice}
             </div>
           ) : null}
+    </>
+  );
 
-          {/* MIDDLE MAIN STAGE: Big Admin or Co-Host Screen */}
-          {hostPresence ? (
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-900 shadow-xl">
-              {renderTile(hostPresence, true)}
-            </div>
-          ) : (
-            <div className="flex h-80 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
-              <VideoIcon className="h-10 w-10 text-indigo-400 mb-2 animate-pulse" />
-              <p className="font-semibold text-slate-800 text-base">
-                Waiting for Host / Admin stream…
-              </p>
-              <p className="text-xs text-slate-400 mt-1">
-                The instructor's video & screen presentation will appear here in
-                big.
-              </p>
-            </div>
-          )}
-        </div>
+  const stage = hostPresence ? (
+    renderTile(hostPresence, false, "h-full w-full bg-[#3c4043]")
+  ) : (
+    <div className="flex h-full flex-col items-center justify-center rounded-xl bg-[#3c4043] p-8 text-center">
+      <VideoIcon className="h-10 w-10 text-[#8ab4f8] mb-2 animate-pulse" />
+      <p className="font-semibold text-base">Waiting for your teacher…</p>
+      <p className="text-xs text-slate-300 mt-1">
+        The teacher's video and screen will appear here.
+      </p>
+    </div>
+  );
 
-        {/* RIGHT SIDEBAR: Ask a Doubt & Student's own video preview below it */}
-        <div className="space-y-3">
-          <ClassComments classId={classId} user={{ uid: user!.id, name: user!.name }} />
-          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+  const panel = (
+    <>
+      <div className="shrink-0">
+        <ClassComments classId={classId} user={{ uid: user!.id, name: user!.name }} />
+      </div>
+          <div className="shrink-0 rounded-2xl bg-white p-3 text-slate-900">
             <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800">
               <MessageCircleQuestion className="h-4 w-4 text-indigo-600" />
               Ask a Doubt
@@ -554,34 +530,74 @@ function StudentCallInner({
               ))}
             </div>
           </div>
+    </>
+  );
 
-          {/* STUDENT'S OWN VIDEO PREVIEW TILE IN BOTTOM RIGHT CORNER BELOW DOUBTS */}
-          <div className="rounded-xl border border-indigo-200 bg-white p-3 shadow-sm space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <VideoIcon className="h-3.5 w-3.5 text-indigo-600" />
-                Your Video Stream
-              </p>
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                You
-              </span>
-            </div>
-            <div className="overflow-hidden rounded-lg">
-              {renderTile(
-                roster.find((p) => p.id === user!.id) || {
-                  id: user!.id,
-                  name: user!.name,
-                  role: "student",
-                  sessionId: cls.id,
-                  mutedByHost: false,
-                  videoDisabledByHost: false,
-                  updatedAt: new Date().toISOString(),
-                },
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+  const controls = (
+    <>
+      <MeetButton
+        label={
+          mutedByHost
+            ? "Your teacher muted you"
+            : isMicOn
+              ? "Mute microphone"
+              : "Unmute microphone"
+        }
+        off={!isMicOn}
+        disabled={mutedByHost}
+        onClick={toggleMic}
+      >
+        {isMicOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+      </MeetButton>
+      <MeetButton
+        label={
+          videoMandatory
+            ? "Camera is required for this class"
+            : isCameraOn
+              ? "Turn camera off"
+              : "Turn camera on"
+        }
+        off={!isCameraOn}
+        disabled={videoMandatory || !!myPresence?.videoDisabledByHost}
+        onClick={toggleCamera}
+      >
+        {isCameraOn ? <VideoIcon className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
+      </MeetButton>
+      <MeetButton
+        label="Comments and doubts"
+        active={panelOpen}
+        onClick={() => setPanelOpen((open) => !open)}
+      >
+        <MessageSquare className="h-5 w-5" />
+      </MeetButton>
+      <MeetButton label="Leave" wide danger onClick={() => navigate("/student/live-classes")}>
+        <PhoneOff className="h-6 w-6" />
+      </MeetButton>
+    </>
+  );
+
+  return (
+    <>
+      <MeetRoom
+        notices={notices}
+        stage={stage}
+        tiles={hostPresence?.id === user!.id ? null : renderTile(selfPresence)}
+        tileCount={hostPresence?.id === user!.id ? 0 : 1}
+        panel={panel}
+        panelOpen={panelOpen}
+        onClosePanel={() => setPanelOpen(false)}
+        info={
+          <MeetInfo
+            title={cls.name}
+            detail={`${cls.subject} · ${roster.length} in room · ${
+              videoMandatory ? "Camera required" : "Video optional"
+            } · Mic heard by teacher only`}
+            connected={isConnected}
+            onReconnect={() => reconnect()}
+          />
+        }
+        controls={controls}
+      />
 
       {/* Live Test Alert Dialog Popup */}
       <Dialog open={showTestAlertModal} onOpenChange={setShowTestAlertModal}>
@@ -655,7 +671,7 @@ function StudentCallInner({
           </div>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 

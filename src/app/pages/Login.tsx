@@ -45,6 +45,9 @@ function GoogleMark({ className }: { className?: string }) {
   );
 }
 
+/** Google sign-in is switched off; students use the username and password from the admin. */
+const STUDENT_GOOGLE_LOGIN_ENABLED: boolean = false;
+
 export default function Login({ role = "student" }: LoginProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -62,7 +65,9 @@ export default function Login({ role = "student" }: LoginProps) {
     DEFAULT_PORTAL_LOGIN_SETTINGS.showUsernameLoginButton ?? true,
   );
   // Student login mode: "google" (default) or "username"
-  const [studentLoginMode, setStudentLoginMode] = useState<"google" | "username">("google");
+  const [studentLoginMode, setStudentLoginMode] = useState<"google" | "username">(
+    STUDENT_GOOGLE_LOGIN_ENABLED ? "google" : "username",
+  );
   const [portalUsername, setPortalUsername] = useState("");
   const [portalPassword, setPortalPassword] = useState("");
 
@@ -301,7 +306,7 @@ export default function Login({ role = "student" }: LoginProps) {
 
               <div className="space-y-3">
                 {/* ── Google Login (always shown first) ── */}
-                {studentLoginMode === "google" && (
+                {STUDENT_GOOGLE_LOGIN_ENABLED && studentLoginMode === "google" && (
                   <>
                     <Button
                       id="student-google-login-btn"
@@ -392,6 +397,7 @@ export default function Login({ role = "student" }: LoginProps) {
                     </div>
 
                     {/* Back to Google button */}
+                    {STUDENT_GOOGLE_LOGIN_ENABLED && (
                     <button
                       type="button"
                       className="w-full flex items-center justify-center gap-1.5 text-xs text-slate-500 hover:text-indigo-600 transition-colors"
@@ -400,6 +406,7 @@ export default function Login({ role = "student" }: LoginProps) {
                       <GoogleMark className="w-3.5 h-3.5" />
                       Back to Google sign-in
                     </button>
+                    )}
                   </div>
                 )}
 
@@ -426,7 +433,7 @@ export default function Login({ role = "student" }: LoginProps) {
                   ? "Admins and co-hosts sign in here with the email and password shared with them."
                   : role === "mentor"
                     ? "Mentors sign in with the username and password given by the main admin."
-                    : "Students sign in with their Google account or admin-provided credentials."}
+                    : "Students sign in with the username and password given by the admin."}
               </p>
               {role === "admin" && (
                 <p className="text-sm text-center text-slate-600 mt-2">

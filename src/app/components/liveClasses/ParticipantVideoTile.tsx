@@ -50,6 +50,7 @@ export default function ParticipantVideoTile({
   localScreenshareTrack$,
   spotlighted,
   actions,
+  className = "aspect-video bg-slate-900",
 }: {
   presence: LiveClassPresence;
   partyTracks: PartyTracks;
@@ -62,6 +63,7 @@ export default function ParticipantVideoTile({
   localScreenshareTrack$?: Observable<MediaStreamTrack>;
   spotlighted?: boolean;
   actions?: ReactNode;
+  className?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -143,7 +145,7 @@ export default function ParticipantVideoTile({
 
   return (
     <div
-      className={`relative aspect-video overflow-hidden rounded-xl bg-slate-900 ${
+      className={`relative overflow-hidden rounded-xl ${className} ${
         spotlighted ? "ring-4 ring-indigo-500" : ""
       }`}
     >
